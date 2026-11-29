@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: ShellCheck
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Lint shell scripts
+        run: |
+          command -v shellcheck >/dev/null || sudo apt-get install -y -qq shellcheck
+          shellcheck --version
+          git ls-files -z '*.sh' | xargs -0 shellcheck --severity=warning
+
+  unit:
+    name: Unit tests (${{ matrix.shell }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # mksh = Android's /system/bin/sh, busybox ash = root manager's module shell
+        shell: [mksh, busybox ash, dash, bash]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install shells
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends mksh busybox
+      - name: Run tests/akku_test.sh
+        env:
+          AKKU_DIR: module/files
+          TMPDIR: ${{ runner.temp }}
+          TEST_SHELL: ${{ matrix.shell }}
+        run: $TEST_SHELL tests/akku_test.sh
+
+  build:
+    name: Build module zip
+    needs: [lint, unit]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        run: sh scripts/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: module-zip
+          path: dist/*.zip
+          if-no-files-found: error

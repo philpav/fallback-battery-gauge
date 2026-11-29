@@ -1,0 +1,38 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check tag matches module.prop
+        run: |
+          v="v$(sed -n 's/^version=//p' module/module.prop)"
+          if [ "$v" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match module.prop version $v"
+            exit 1
+          fi
+      - name: Unit tests
+        env:
+          AKKU_DIR: module/files
+          TMPDIR: ${{ runner.temp }}
+        run: sh tests/akku_test.sh
+      - name: Build
+        run: sh scripts/build.sh
+      - name: Checksums and release notes
+        run: |
+          (cd dist && sha256sum -- *.zip > SHA256SUMS)
+          awk -v h="## [${GITHUB_REF_NAME#v}]" 'index($0, "## [") == 1 { p = (index($0, h) == 1); next } p' CHANGELOG.md > dist/NOTES.md
+          test -s dist/NOTES.md
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS --title "$GITHUB_REF_NAME" --notes-file dist/NOTES.md --verify-tag

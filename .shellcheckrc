@@ -1,0 +1,2 @@
+# Target shells are Android's mksh and busybox ash; both support `local`.
+disable=SC3043
