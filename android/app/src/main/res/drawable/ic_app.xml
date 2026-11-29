@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App icon (settings and app list only): a plain battery. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF2E7D32"
+        android:pathData="M10,2h4v2h1.5C16.3,4 17,4.7 17,5.5v15c0,0.8 -0.7,1.5 -1.5,1.5h-7C7.7,22 7,21.3 7,20.5v-15C7,4.7 7.7,4 8.5,4H10z" />
+</vector>

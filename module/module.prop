@@ -1,6 +1,6 @@
 id=akkuanzeige
 name=Akkuanzeige (Übergang)
-version=4
-versionCode=4
+version=5
+versionCode=5
 author=philpav
-description=Schätzt den Akkustand aus der echten Akkuspannung (PMIC), zeigt ihn als Termux-Benachrichtigung und fährt bei 3,40 V sauber herunter. Für Akkus, deren Ladestand das Handy nicht lesen kann.
+description=Schätzt den Akkustand aus der echten Akkuspannung (PMIC), zeigt ihn als Zahl in der Statusleiste und fährt bei 3,40 V sauber herunter. Braucht die App „Akkuanzeige“ (APK im Release). Für Akkus, deren Ladestand das Handy nicht lesen kann.

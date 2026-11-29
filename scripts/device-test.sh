@@ -11,9 +11,9 @@ adb push module/. "$M/" >/dev/null
 run() { printf '%s\n' "$1" | adb shell su; }
 fail=0
 for t in "cd $D && sh akku_test.sh" \
+         "sh $D/app_test.sh" \
          "cd $D && sh akkuanzeige_test.sh" \
          "sh $D/check_stop.sh" \
-         "sh $D/check_termux.sh" \
          "MODDIR_TEST=$M sh $D/check_module.sh"; do
   echo "== $t"
   out=$(run "$t" 2>&1) || true

@@ -13,15 +13,17 @@ mkfake() { # <vbat_uV> <android_voltage_now_uV> [usb_online status iin_uA]
   echo "${4:-Discharging}" > $F/class/power_supply/battery/status
   echo "$2" > $F/class/power_supply/battery/voltage_now
 }
-# Ersatz für svc/cmd/pm: protokolliert Aufrufe statt das Handy herunterzufahren, zu vibrieren
-# oder Benachrichtigungen zu posten (ohne Termux-UID postet tx nichts)
+# Ersatz für svc/cmd/am/pm: protokolliert Aufrufe statt das Handy herunterzufahren, zu vibrieren
+# oder Benachrichtigungen zu posten. mkfakebin fail: am meldet einen Fehler (App fehlt).
 FB=$DIR/fakebin
 mkfakebin() {
   rm -rf $FB; mkdir -p $FB
-  for c in svc cmd; do printf '#!/system/bin/sh\necho "%s $*" >> %s/calls\n' $c $FB > $FB/$c; done
+  for c in svc cmd am; do printf '#!/system/bin/sh\necho "%s $*" >> %s/calls\n' $c $FB > $FB/$c; done
+  [ "$1" = fail ] && printf '#!/system/bin/sh\necho "Error: am broadcast failed" >&2\nexit 1\n' > $FB/am
   printf '#!/system/bin/sh\n' > $FB/pm
-  chmod 755 $FB/svc $FB/cmd $FB/pm; : > $FB/calls
+  chmod 755 $FB/svc $FB/cmd $FB/am $FB/pm; : > $FB/calls
 }
+line() { grep -n -- "$1" $FB/calls | head -1 | cut -d: -f1; }   # erste Zeilennummer eines Aufrufs
 # a) --once mit echten Sensoren
 out=$(sh $DIR/akkuanzeige.sh --once 2>&1); t=$(echo "$out" | head -1)
 case "$t" in "Akku ca. "[0-9]*" % · "*) ok ;; *) bad "a: Titel [$t]" ;; esac
@@ -52,8 +54,18 @@ pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
 mkfake 3350000 4200000; mkfakebin
 out=$(PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 15 sh $DIR/akkuanzeige.sh --sysroot $F 2>&1 | tail -1)
 [ "$out" = "Akku leer – Handy wird heruntergefahren" ] && ok || bad "k: Ausgabe [$out]"
-[ "$(grep -n . $FB/calls | grep 'cmd vibrator' | head -1 | cut -d: -f1)" = 1 ] && ok || bad "k: keine Vibration vor dem Herunterfahren [$(cat $FB/calls)]"
+v=$(line 'cmd vibrator'); s=$(line '^svc power shutdown$'); w=$(line '^am broadcast .*--es kind warn')
+[ -n "$v" ] && [ -n "$s" ] && [ "$v" -lt "$s" ] && ok || bad "k: keine Vibration vor dem Herunterfahren [$(cat $FB/calls)]"
 [ "$(grep -c '^svc power shutdown$' $FB/calls)" = 1 ] && ok || bad "k: kein/mehrfaches Herunterfahren [$(cat $FB/calls)]"
+[ -n "$w" ] && [ -n "$s" ] && [ "$w" -lt "$s" ] && ok || bad "k: keine Warnung an die App vor dem Herunterfahren [$(cat $FB/calls)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+# k2) wie k, aber die App fehlt (am schlägt fehl) -> Vibration und Herunterfahren trotzdem
+mkfake 3350000 4200000; mkfakebin fail
+out=$(PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 15 sh $DIR/akkuanzeige.sh --sysroot $F 2>&1 | tail -1)
+[ "$out" = "Akku leer – Handy wird heruntergefahren" ] && ok || bad "k2: Ausgabe [$out]"
+v=$(line 'cmd vibrator'); s=$(line '^svc power shutdown$')
+[ -n "$v" ] && [ -n "$s" ] && [ "$v" -lt "$s" ] && ok || bad "k2: keine Vibration vor dem Herunterfahren [$(cat $FB/calls)]"
+[ "$(grep -c '^svc power shutdown$' $FB/calls)" = 1 ] && ok || bad "k2: kein/mehrfaches Herunterfahren [$(cat $FB/calls)]"
 pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
 # l) 3,35 V, aber es lädt (Kabel, 2 A Eingang) -> NICHT herunterfahren
 mkfake 3350000 4200000 1 Charging 2000000; mkfakebin
@@ -61,12 +73,20 @@ PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 6 sh 
 grep -q '^svc power' $FB/calls && bad "l: beim Laden heruntergefahren" || ok
 pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
 rm -rf $FB
-# e) Status-Benachrichtigung kommt von Termux (still aktualisierbar), nicht von der Shell
+# e) Status-Benachrichtigung kommt von der App (Zahl in der Statusleiste), nicht von Termux.
+#    Review I2: vorher Live-Anzeige stoppen und aufräumen (i/j posten über die echte App), dann einen
+#    Wert prüfen, den nur dieser Lauf erzeugt (4,31 V · kein Kabel).
+AP=io.github.philpav.fallbackbatterygauge
+. $DIR/akku_lib.sh
+WAS=0; akku_running $DIR/pid && WAS=1; sh $DIR/stop.sh >/dev/null 2>&1
+am broadcast -f 0x20 -n $AP/.UpdateReceiver -a $AP.UPDATE --es kind cancel >/dev/null 2>&1; sleep 2
+cmd notification list 2>/dev/null | grep -q "|$AP|1|" && bad "e: Vorbedingung, alte Status-Benachrichtigung noch da" || ok
 mkfake 4300000 4200000
 INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
 sleep 8
-cmd notification list 2>/dev/null | grep -q "|com.termux|.*|akku_status|" && ok || bad "e: keine Termux-Benachrichtigung akku_status"
+dumpsys notification --noredact 2>/dev/null | grep -A40 "pkg=$AP " | grep -q "4,31 V · kein Kabel" && ok || bad "e: keine Status-Benachrichtigung der App mit den Werten dieses Laufs"
 kill "$(cat $DIR/pid.test 2>/dev/null)" 2>/dev/null; sleep 1
-TP=/data/data/com.termux/files/usr; timeout 15 su "$(stat -c %u /data/data/com.termux)" -c "export PREFIX=$TP HOME=/data/data/com.termux/files/home PATH=$TP/bin TMPDIR=$TP/tmp LD_PRELOAD=$TP/lib/libtermux-exec.so; termux-notification-remove akku_status" >/dev/null 2>&1
+am broadcast -f 0x20 -n $AP/.UpdateReceiver -a $AP.UPDATE --es kind cancel >/dev/null 2>&1
 rm -rf $F $DIR/pid.test $DIR/log.test.csv
+[ $WAS = 1 ] && sh $DIR/start.sh >/dev/null 2>&1
 if [ $fail -eq 0 ]; then echo "PASS $pass"; else echo "FAILED $fail, PASS $pass"; fi

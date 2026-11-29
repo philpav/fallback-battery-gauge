@@ -4,6 +4,32 @@ All notable changes to this module are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions are the module's `versionCode`.
 
+## [5] - 2026-11-29
+
+### Added
+- Companion app „Akkuanzeige“ (`io.github.philpav.fallbackbatterygauge`). It
+  shows the estimate as a number in the status bar icon, like Battery Guru,
+  with `?` for a failed reading. It also posts the status and warning
+  notifications in two channels, „Akkustand“ (silent) and „Warnungen“
+  (with sound).
+  - Only root can send it updates (signature-level permission). Its receiver
+    is direct-boot aware, so updates can arrive before the first unlock
+    after a reboot.
+  - If updates stop, the status notification disappears after 90 minutes
+    instead of freezing.
+  - Warnings show `!` in the status bar instead of a number. They disappear
+    after 15 minutes unless they are repeated (every 10 minutes below 10 %).
+  - The status channel has default importance without sound, as in Battery
+    Guru. Android hides the status bar icons of silent notifications when
+    "hide silent notifications in status bar" is on.
+- The release now also contains the signed APK. Module and app share one
+  version.
+
+### Removed
+- The dependency on Termux and termux-api. The module now talks to the app
+  through `am broadcast`. Without the app, warnings still vibrate and the
+  shutdown still works.
+
 ## [4] - 2026-11-29
 
 ### Added

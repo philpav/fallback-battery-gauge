@@ -69,16 +69,6 @@ plausible 0 500;      assert_eq 1 $? "plausible 0 V"
 plausible 9000 500;   assert_eq 1 $? "plausible 9 V"
 plausible 4300 12000; assert_eq 1 $? "plausible 12 A"
 
-# termux_uid_from / termux_ready (Prüfbefund 1): nie mit leerer oder System-UID, nicht vor dem Entsperren
-assert_eq 10534 "$(termux_uid_from "package:com.termux uid:10534")" "uid aus pm"
-assert_eq ""    "$(termux_uid_from "")"                              "uid leer"
-TD="${TMPDIR:-/data/local/tmp}/akku_tr_test.$$"; mkdir -p $TD; : > $TD/termux-notification; chmod 755 $TD/termux-notification
-termux_ready ""    $TD;          assert_eq 1 $? "ready leere UID"
-termux_ready 0     $TD;          assert_eq 1 $? "ready UID 0"
-termux_ready 10534 /nonexistent; assert_eq 1 $? "ready gesperrt"
-termux_ready 10534 $TD;          assert_eq 0 $? "ready ok"
-rm -rf $TD
-
 # agrees (Prüfbefund 4): Selbstabschaltung nur, wenn Android dieselbe Spannung meldet wie der PMIC
 agrees 4290000 4300; assert_eq 0 $? "agrees 10 mV"
 agrees 0 4300;       assert_eq 1 $? "agrees 0"

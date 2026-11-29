@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Only holders of this app's signature may send updates; root (UID 0) passes every check. -->
+    <permission
+        android:name="io.github.philpav.fallbackbatterygauge.permission.UPDATE"
+        android:label="Akkuanzeige aktualisieren"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_app"
+        android:label="Akkuanzeige">
+
+        <receiver
+            android:name=".UpdateReceiver"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="io.github.philpav.fallbackbatterygauge.permission.UPDATE">
+            <intent-filter>
+                <action android:name="io.github.philpav.fallbackbatterygauge.UPDATE" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

@@ -25,14 +25,29 @@ jobs:
           AKKU_DIR: module/files
           TMPDIR: ${{ runner.temp }}
         run: sh tests/akku_test.sh
-      - name: Build
+      - name: Build module zip
         run: sh scripts/build.sh
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Build signed app
+        working-directory: android
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          SIGNING_KEYSTORE="$RUNNER_TEMP/release.p12" ./gradlew --no-daemon testDebugUnitTest assembleRelease
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep 'SHA-256'
+          cp app/build/outputs/apk/release/app-release.apk "../dist/fallback-battery-gauge-app-${GITHUB_REF_NAME}.apk"
       - name: Checksums and release notes
         run: |
-          (cd dist && sha256sum -- *.zip > SHA256SUMS)
+          (cd dist && sha256sum -- *.zip *.apk > SHA256SUMS)
           awk -v h="## [${GITHUB_REF_NAME#v}]" 'index($0, "## [") == 1 { p = (index($0, h) == 1); next } p' CHANGELOG.md > dist/NOTES.md
           test -s dist/NOTES.md
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS --title "$GITHUB_REF_NAME" --notes-file dist/NOTES.md --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.apk dist/SHA256SUMS --title "$GITHUB_REF_NAME" --notes-file dist/NOTES.md --verify-tag

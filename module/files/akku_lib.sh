@@ -8,6 +8,9 @@ AKKU_TABLE="${AKKU_TABLE:-4470:100 4300:90 4180:80 4075:70 3930:60 3870:50 3820:
 # Android fährt mit diesem Akku nie selbst herunter (Entladetest: hart aus bei ~2,8 V).
 # Unter 3,40 V stecken nur noch ~2 % (~10 min).
 SHUTDOWN_MV="${SHUTDOWN_MV:-3400}"
+# Die App „Akkuanzeige“ zeigt die Schätzung (Zahl in der Statusleiste); sie ersetzt seit v5 Termux.
+# shellcheck disable=SC2034  # genutzt von akkuanzeige.sh und stop.sh, die diese Datei einbinden
+APP_PKG=io.github.philpav.fallbackbatterygauge
 # Innenwiderstand in Milliohm: aus Lastsprüngen im Probelauf 28.11. (2,5-A-Sprünge: 43 mOhm, Anstecken: 51 mOhm).
 R_MOHM="${R_MOHM:-45}"
 
@@ -69,15 +72,6 @@ akku_running() {  # <pid-datei> – Exit 0 nur, wenn die PID darin wirklich die 
 
 plausible() {     # <mv> <ma> – physikalisch mögliche Messung? (sonst als Fehlmessung behandeln)
   [ "$1" -ge 2500 ] && [ "$1" -le 4700 ] && [ "$2" -lt 10000 ]
-}
-
-termux_uid_from() {  # <Ausgabe von "pm list packages -U com.termux"> -> UID
-  local x=${1##*uid:}
-  [ "$x" != "$1" ] && is_num "$x" && echo "$x"
-}
-
-termux_ready() {  # <uid> <termux-bin> – nur App-UID (>= 10000) und nur nach dem Entsperren
-  is_num "$1" && [ "$1" -ge 10000 ] && [ -x "$2/termux-notification" ]
 }
 
 agrees() {        # <android voltage_now µV> <pmic mV> – meldet Android wieder echte Werte?
