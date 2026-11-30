@@ -5,6 +5,12 @@ Stand: 30.11.2026. Vom Nutzer entschieden:
 - Der App-Name wird je Sprache angezeigt.
 - Öffentlich erscheint nur der GitHub-Name „philpav“, kein Vor- oder Nachname.
 - Die Sprache stellt man von Hand über ein App-Symbol ein, das Androids Sprachauswahl öffnet (Variante A).
+- Nachtrag 30.11. abends, nach dem Fehlerbefund vom selben Tag:
+  - Nur noch eine Benachrichtigung (Korrektur „Zahl fehlt“).
+  - Früher herunterfahren unter Last.
+  - Das App-Symbol öffnet einen eigenen Einstellungsbildschirm.
+  - Eine Ladegrenze und das Herunterfahren lassen sich dort ein- und ausschalten, und die Grenzen sind einstellbar.
+  - Alles kommt in v6. Siehe den Abschnitt „Nachtrag: Korrekturen und Einstellungen“.
 
 ## Zweck
 
@@ -27,7 +33,7 @@ Deshalb braucht es Englisch und vereinfachtes Chinesisch. Die Sprache soll sich 
   - Der Root-Manager meldet neue Versionen selbst (`updateJson`).
   - Das README enthält Haftungsausschluss, unterstützte Geräte und die Spracheinstellung. Dazu kommt ein chinesisches README.
 - **Nicht-Ziele:**
-  - Ein eigener Einstellungsbildschirm in der App. Das App-Symbol öffnet nur die Sprachseite von Android.
+  - ~~Ein eigener Einstellungsbildschirm in der App.~~ Durch den Nachtrag überholt: Es gibt jetzt einen, siehe unten.
   - Ein übersetzter Modulname im Root-Manager. `module.prop` hat nur einen Text.
   - Unterstützung weiterer Geräte oder eine automatische Einmessung.
   - Übersetzungen von Entwicklerteilen, `CHANGELOG.md` und `docs/superpowers/`.
@@ -218,3 +224,141 @@ Englisch ist die Grundsprache (`values/`), dazu kommen `values-de/` und `values-
 - Ob der Ordner `values-zh-rCN` oder `values-b+zh+Hans` heißt. Für eine vereinfacht-chinesische Handysprache aus China muss er greifen.
 - In welcher Reihenfolge die Aufgaben laufen. Schritt 1–6 (neues Repo) muss vor der v6-Entwicklung fertig sein, weil die App nur in der CI gebaut wird.
 - Die Form von `zipUrl` und wann `update.json` angepasst wird. Spätestens mit dem Tag muss die Datei auf `main` zur neuen Version passen.
+
+## Nachtrag: Korrekturen und Einstellungen (30.11. abends)
+
+### Anlass
+
+Befund vom 30.11.:
+- **Die Zahl fehlt in der Statusleiste,** sobald neben dem Status eine Warnung angezeigt wird.
+  - Android 17 fasst die beiden Benachrichtigungen dann automatisch zur Gruppe `g:Aggregate_AlertingSection` zusammen (Flag `AUTOGROUP_SUMMARY`).
+  - In der Statusleiste steht dann nur noch das allgemeine App-Symbol.
+  - Am Gerät nachgestellt mit einer Test-Warnung.
+- **Das saubere Herunterfahren kam unter starker Last spät.**
+  - Die lastbereinigte Spannung lag schon um 19:24 unter 3,40 V. Der 5-Minuten-Durchschnitt fiel erst um 19:26 darunter, und abgeschaltet wurde um 19:27.
+  - Um 19:26 lagen an den Kontakten nur noch 3,03 V an, bei 1,3 A.
+- **Wunsch des Nutzers:** eine Ladegrenze und das Herunterfahren, beide in der App ein- und ausschaltbar, mit einstellbarer Grenze.
+
+### Eine einzige Benachrichtigung
+
+- Status und Warnung teilen sich die Benachrichtigungs-ID 1. Weil die App nie zwei Benachrichtigungen zugleich hat, gruppiert Android nichts.
+- **Eine Warnung** postet ID 1 im Kanal `warnings` (mit Ton). Das Symbol zeigt dabei die Zahl, nicht mehr „!“. Ein veralteter Wert kann nicht stehen bleiben, denn der nächste Status ersetzt die Benachrichtigung ohnehin.
+- **Der nächste Status** postet ID 1 wieder im Kanal `status_v2` (still, `setOnlyAlertOnce`).
+- **Zeitlimit:** einheitlich 90 min. Das eigene Warn-Zeitlimit von 15 min entfällt.
+- **`cancel`** entfernt ID 1 und, zum Aufräumen nach dem Update, die alte ID 2.
+- **Risiko, auf dem Gerät prüfen:** Darf eine Benachrichtigung beim Aktualisieren den Kanal wechseln? Klingelt die Warnung, und bleibt der folgende Status still? Falls nicht, ist der Ersatzweg:
+  - eine eigene Gruppe `akku` mit dem Status als Zusammenfassung (`setGroupSummary`) und der Warnung als Kind;
+  - dazu `setGroupAlertBehavior(GROUP_ALERT_CHILDREN)`.
+
+### Früher herunterfahren
+
+- Für das Herunterfahren zählt die **ungeglättete**, lastbereinigte Spannung (OCV), nicht mehr der 5-Minuten-Durchschnitt.
+  - Liegt sie in einem Durchlauf an oder unter der Grenze, kommt die Warnung „fährt in 1 Minute herunter“.
+  - Im nächsten Durchlauf genauso: herunterfahren.
+  - Einzelne Lastspitzen lösen also nichts aus, denn es braucht zwei Messungen in Folge.
+- Mit den Werten vom 30.11. hätte das Skript um 19:25:44 abgeschaltet statt um 19:27:46. Damit gibt es einen Testfall mit genau diesen Messwerten.
+- Für Anzeige und Prozentwert bleibt der Durchschnitt.
+
+### Einstellungsbildschirm
+
+Ein Tipp auf das App-Symbol öffnet ihn. Er ersetzt die Activity, die nur die Sprachseite öffnet. Er ist in den drei Sprachen übersetzt.
+
+```
+Akkuanzeige
+──────────────────────────────────
+Ladegrenze                  [ aus ]
+  Laden anhalten bei   90 % (4,30 V) ▾
+──────────────────────────────────
+Bei leerem Akku herunterfahren [ an ]
+  Herunterfahren bei       3,40 V   ▾
+──────────────────────────────────
+Sprache ändern  →
+```
+
+- **Ladegrenze:** Standard aus. Auswahl (mV, Anzeige % und V):
+  - 4180 (≈ 80 %), 4240 (≈ 85 %), 4300 (≈ 90 %, Standard), 4385 (≈ 95 %).
+  - Die Prozentangaben stammen aus der Tabelle des Moduls und stehen als feste Texte in der App.
+- **Herunterfahren:** Standard an. Auswahl: 3300, 3350, 3400 (Standard), 3450, 3500 mV.
+  - Beim Ausschalten fragt ein Dialog nach. Sinngemäß: „Ohne Herunterfahren läuft das Handy bis etwa 2,8 V und geht dann hart aus. Trotzdem ausschalten?“
+- **Sprache ändern** öffnet Androids Sprachauswahl wie bisher geplant, mit derselben Ersatzlösung (App-Details).
+- **Gespeichert wird** im gerätegeschützten Speicher der App, damit das Skript die Einstellungen auch vor dem ersten Entsperren lesen kann: `createDeviceProtectedStorageContext().filesDir/settings.conf`, auf dem Gerät `/data/user_de/0/io.github.philpav.fallbackbatterygauge/files/settings.conf`.
+  - Format: Zeilen `schlüssel=wert`.
+  - Schlüssel: `charge_limit_enabled=0|1`, `charge_limit_mv=<mV>`, `shutdown_enabled=0|1`, `shutdown_mv=<mV>`.
+  - Atomar schreiben: erst eine temporäre Datei, dann umbenennen.
+- **Die App hat weiter keine Internet-Berechtigung** und keine weiteren Berechtigungen.
+
+### Skript: Einstellungen lesen
+
+- Jeder Durchlauf liest `settings.conf`, Pfad überschreibbar mit `AKKU_SETTINGS` für die Tests.
+- Werte werden streng geprüft:
+  - `charge_limit_mv` muss in 4000–4400 liegen, `shutdown_mv` in 3200–3600, die Schalter müssen 0 oder 1 sein.
+  - Fehlt die Datei, fehlt ein Schlüssel oder ist ein Wert ungültig, gilt für diesen Schlüssel der Standard: Ladegrenze aus, 4300, Herunterfahren an, 3400.
+- **Herunterfahren aus:**
+  - Kein `svc power shutdown`.
+  - Stattdessen bei Unterschreiten der Grenze eine Warnung mit `reason empty_noshutdown` („Akku leer, automatisches Herunterfahren ist aus“). Sie kommt einmal und wird alle 10 Durchläufe wiederholt.
+
+### Ladegrenze
+
+- **Schalter:** `/sys/class/qcom-battery/charging_enabled` (`1` = laden, `0` = angehalten; am 30.11. auf dem Gerät gefunden, Wert 1).
+  - Das Schreiben ist noch **unerprobt**. Der erste Schritt der Umsetzung ist ein Versuch am Gerät, mit dem OK des Nutzers.
+  - Was zu prüfen ist:
+    1. Stoppt der Ladestrom?
+    2. Läuft das Handy dabei weiter über USB?
+    3. Kehrt `1` zurück?
+    4. Welchen Wert hat der Schalter nach einem Neustart? Das prüft der Nutzer beim nächsten Neustart, den er ohnehin macht.
+- **Logik je Durchlauf**, nur wenn die Ladegrenze an ist und der Schalter existiert:
+  - Kabel steckt und die ungeglättete OCV ist ≥ Grenze: Schalter auf `0` (angehalten).
+  - Angehalten und OCV ≤ Grenze − 100 mV: Schalter auf `1`.
+  - Kabel ab: Schalter auf `1`.
+- **Sicherheit: Der Schalter wird immer auf `1` gesetzt**
+  - beim Start des Skripts;
+  - in `stop.sh`, also auch beim Deinstallieren über `uninstall.sh`;
+  - in `service.sh` vor dem Start;
+  - bei der Selbstabschaltung;
+  - wenn die Ladegrenze ausgeschaltet wird;
+  - wenn die Messung fehlschlägt;
+  - wenn die OCV unter 3700 mV liegt.
+  - Die Anzeige darf das Laden nie dauerhaft blockiert zurücklassen.
+- **Fehlt der Schalter** (anderes Gerät), schreibt das Skript einmal `charge limit not supported on this device` in `akkuanzeige.out` und ignoriert die Einstellung.
+- **Anzeige:** Neuer Kabelzustand `limit` im Protokoll 2 (`--es cable limit`).
+
+  | | Deutsch | Englisch | Chinesisch |
+  |---|---|---|---|
+  | Kabel `limit` | Ladegrenze erreicht, lädt nicht | charge limit reached, not charging | 已达充电上限，未充电 |
+
+- **`log.csv`** bekommt **keine** neue Spalte. Der Zustand steht in `akkuanzeige.out`, wenn er wechselt: `charge limit: paused at <mV>` / `charge limit: resumed at <mV>`.
+
+### Weitere neue Texte
+
+| Zweck | Deutsch | Englisch | Chinesisch |
+|---|---|---|---|
+| Titel Warnung `empty_noshutdown` | Akku leer: bitte jetzt laden | Battery empty: charge now | 电量耗尽：请立即充电 |
+| Text Warnung `empty_noshutdown` | Automatisches Herunterfahren ist aus · Spannung · Uhrzeit | Automatic shutdown is off · … | 自动关机已关闭 · … |
+| Einstellungen: Titel Ladegrenze | Ladegrenze | Charge limit | 充电上限 |
+| Einstellungen: Auswahl Ladegrenze | Laden anhalten bei | Stop charging at | 停止充电于 |
+| Einstellungen: Titel Herunterfahren | Bei leerem Akku herunterfahren | Shut down when empty | 电量耗尽时关机 |
+| Einstellungen: Auswahl Herunterfahren | Herunterfahren bei | Shut down at | 关机电压 |
+| Einstellungen: Sprache | Sprache ändern | Change language | 更改语言 |
+| Dialog Herunterfahren aus | Ohne Herunterfahren läuft das Handy bis etwa 2,8 V und geht dann hart aus. Trotzdem ausschalten? | Without shutdown the phone runs to about 2.8 V and then cuts out hard. Turn off anyway? | 关闭后，手机将一直运行到约 2.8 V 后强制断电。仍要关闭吗？ |
+| Dialog: Ja / Abbrechen | Ausschalten / Abbrechen | Turn off / Cancel | 关闭 / 取消 |
+
+### Tests (zusätzlich)
+
+- **Shell, Unit:**
+  - `settings_get <datei> <schlüssel> <standard> <min> <max>`: gültig, fehlt, ungültig, außerhalb des Bereichs.
+  - `charge_action <an> <grenze> <ocv> <kabel> <angehalten>`: ergibt `pause`, `resume` oder `keep`, mit den Grenzfällen „Grenze“, „Grenze − 100“, „Kabel ab“ und „OCV < 3700“.
+  - `shutdown_due` mit einstellbarer Grenze.
+- **Shell, Integration** (Fake-Sysroot mit `class/qcom-battery/charging_enabled`):
+  - Pause bei Erreichen der Grenze, Fortsetzen nach dem Abfall.
+  - Bei `stop` wird der Schalter wieder `1`.
+  - Die Messreihe vom 30.11. 19:22–19:27 führt zum Herunterfahren nach dem Durchlauf mit OCV 3295.
+  - Bei ausgeschaltetem Herunterfahren gibt es kein `svc`, sondern eine Warnung `empty_noshutdown`.
+- **App (JVM):**
+  - Einstellungen lesen und schreiben (Format, Standardwerte).
+  - Die Optionslisten enthalten die festgelegten Werte.
+  - Die Texte vollständig in allen drei Sprachen (`StringsTest`).
+- **Gerät:**
+  - Warnung und Status nacheinander: immer nur eine Benachrichtigung, kein `AUTOGROUP_SUMMARY`, die Zahl steht im Symbol.
+  - Die Warnung klingelt, der folgende Status bleibt still.
+  - Der Einstellungsbildschirm öffnet sich über das App-Symbol.
+  - Eine geänderte Einstellung kommt in `settings.conf` an.
