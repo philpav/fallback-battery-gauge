@@ -22,4 +22,13 @@
     <string name="warn_empty_text">Zum Abbrechen Ladegerät anstecken · %1$s · %2$s</string>
     <string name="warn_empty_noshutdown_title">Akku leer: bitte jetzt laden</string>
     <string name="warn_empty_noshutdown_text">Automatisches Herunterfahren ist aus · %1$s · %2$s</string>
+    <string name="settings_charge_limit">Ladegrenze</string>
+    <string name="settings_charge_limit_at">Laden anhalten bei</string>
+    <string name="settings_shutdown">Bei leerem Akku herunterfahren</string>
+    <string name="settings_shutdown_at">Herunterfahren bei</string>
+    <string name="settings_language">Sprache ändern</string>
+    <string name="shutdown_off_dialog">Ohne Herunterfahren läuft das Handy bis etwa 2,8 V und geht dann hart aus. Trotzdem ausschalten?</string>
+    <string name="shutdown_off_confirm">Ausschalten</string>
+    <string name="shutdown_off_cancel">Abbrechen</string>
+    <string name="option_charge_limit">≈%1$d %% (%2$s)</string>
 </resources>

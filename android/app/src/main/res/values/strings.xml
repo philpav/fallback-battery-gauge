@@ -23,4 +23,13 @@
     <string name="warn_empty_text">Plug in a charger to cancel · %1$s · %2$s</string>
     <string name="warn_empty_noshutdown_title">Battery empty: charge now</string>
     <string name="warn_empty_noshutdown_text">Automatic shutdown is off · %1$s · %2$s</string>
+    <string name="settings_charge_limit">Charge limit</string>
+    <string name="settings_charge_limit_at">Stop charging at</string>
+    <string name="settings_shutdown">Shut down when empty</string>
+    <string name="settings_shutdown_at">Shut down at</string>
+    <string name="settings_language">Change language</string>
+    <string name="shutdown_off_dialog">Without shutdown the phone runs to about 2.8 V and then cuts out hard. Turn off anyway?</string>
+    <string name="shutdown_off_confirm">Turn off</string>
+    <string name="shutdown_off_cancel">Cancel</string>
+    <string name="option_charge_limit">≈%1$d%% (%2$s)</string>
 </resources>

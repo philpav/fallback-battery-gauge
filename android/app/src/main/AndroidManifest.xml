@@ -11,8 +11,20 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ic_app"
-        android:label="@string/app_name">
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config">
+
+        <!-- The only screen, opened from the app icon: charge limit, shutdown, language. -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <receiver
             android:name=".UpdateReceiver"

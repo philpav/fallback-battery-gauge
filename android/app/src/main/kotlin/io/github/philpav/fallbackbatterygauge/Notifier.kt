@@ -2,8 +2,10 @@ package io.github.philpav.fallbackbatterygauge
 
 import android.app.Notification
 import android.app.NotificationChannel
+import android.app.LocaleManager
 import android.app.NotificationManager
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -28,12 +30,13 @@ object Notifier {
     private const val ID = 1
     private const val OLD_WARN_ID = 2 // v5
 
-    fun show(context: Context, update: Update) {
-        val nm = context.getSystemService(NotificationManager::class.java)
+    fun show(appContext: Context, update: Update) {
+        val nm = appContext.getSystemService(NotificationManager::class.java)
         if (update is Update.Cancel) {
-            cancelAll(context)
+            cancelAll(appContext)
             return
         }
+        val context = localized(appContext)
         ensureChannels(context, nm)
         val (channel, title, text) = render(context, update)
         val builder = Notification.Builder(context, channel)
@@ -55,6 +58,19 @@ object Notifier {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.cancel(ID)
         nm.cancel(OLD_WARN_ID)
+    }
+
+    /**
+     * The app's own language (set via the language page), applied explicitly: the update arrives in a
+     * receiver of an app without a running activity, possibly before the first unlock.
+     */
+    private fun localized(ctx: Context): Context {
+        val locale = appLocaleOrNull {
+            val list = ctx.getSystemService(LocaleManager::class.java).applicationLocales
+            (0 until list.size()).map { list[it] }
+        } ?: return ctx
+        val config = Configuration(ctx.resources.configuration).apply { setLocale(locale) }
+        return ctx.createConfigurationContext(config)
     }
 
     /** Channel, title and text for one update, in the app's language. */

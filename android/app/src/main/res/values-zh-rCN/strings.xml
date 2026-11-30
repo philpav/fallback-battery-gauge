@@ -23,4 +23,13 @@
     <string name="warn_empty_text">连接充电器可取消 · %1$s · %2$s</string>
     <string name="warn_empty_noshutdown_title">电量耗尽：请立即充电</string>
     <string name="warn_empty_noshutdown_text">自动关机已关闭 · %1$s · %2$s</string>
+    <string name="settings_charge_limit">充电上限</string>
+    <string name="settings_charge_limit_at">停止充电于</string>
+    <string name="settings_shutdown">电量耗尽时关机</string>
+    <string name="settings_shutdown_at">关机电压</string>
+    <string name="settings_language">更改语言</string>
+    <string name="shutdown_off_dialog">关闭后，手机将一直运行到约 2.8 V 后强制断电。仍要关闭吗？</string>
+    <string name="shutdown_off_confirm">关闭</string>
+    <string name="shutdown_off_cancel">取消</string>
+    <string name="option_charge_limit">≈%1$d%% (%2$s)</string>
 </resources>
