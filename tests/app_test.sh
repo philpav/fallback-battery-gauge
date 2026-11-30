@@ -1,5 +1,7 @@
 #!/system/bin/sh
-# Gerätetest der Statusleisten-App (als root): Zustellung, Absender-Schutz, Zahlen-Symbol, Umlaute.
+# Gerätetest der App (als root): Protokoll 2, drei Sprachen, eine einzige Benachrichtigung,
+# Absender-Schutz, Zustellung nach force-stop, App-Symbol mit Einstellungen.
+# Das Display sollte entsperrt sein (Test der Einstellungen-Activity).
 P=io.github.philpav.fallbackbatterygauge
 S="am broadcast -f 0x20 -n $P/.UpdateReceiver -a $P.UPDATE"
 pass=0; fail=0
@@ -7,7 +9,10 @@ ok()  { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
 send() { $S "$@" >/dev/null 2>&1; sleep 2; }
 clear() { send --es kind cancel; }
+st() { send --es kind status --ei pct "$1" --ei mv "$2" --es cable "$3"; }
+wn() { send --es kind warn --es reason "$1" --ei pct "$2" --ei mv "$3"; }
 has() { cmd notification list 2>/dev/null | grep -q "|$P|$1|"; }
+count() { cmd notification list 2>/dev/null | grep -c "|$P|"; }
 rec() {   # Datensätze der aktiven Benachrichtigungen der App (nur "Notification List", kein Archiv)
   dumpsys notification --noredact 2>/dev/null | awk -v p="pkg=$P " '
     /^  Notification List:/ { l = 1; next }
@@ -15,42 +20,86 @@ rec() {   # Datensätze der aktiven Benachrichtigungen der App (nur "Notificatio
     l && /NotificationRecord\(/ { b = (index($0, p) > 0) }
     l && b'
 }
-TITLE="Akku ca. 35 % · kein Laden nötig"
+chan() { dumpsys notification 2>/dev/null | grep -q "NotificationChannel{mId='$1', mName=$2,"; }
+lang() { cmd locale set-app-locales $P --locales "$1" >/dev/null 2>&1; sleep 1; }
+seen() {  # <text> – erscheint in der Benachrichtigung der App (bis zu 6 s warten)
+  i=0; while [ $i -lt 6 ]; do rec | grep -q "$1" && return 0; sleep 1; i=$((i+1)); done; return 1
+}
+hasw() { i=0; while [ $i -lt 6 ]; do has "$1" && return 0; sleep 1; i=$((i+1)); done; return 1; }
+PREV=$(cmd locale get-app-locales $P 2>/dev/null | sed -n 's/.*\[\(.*\)\].*/\1/p')
+# Die Live-Anzeige schickt jede Minute ihren echten Status an dieselbe Benachrichtigung (ID 1)
+# und würde die Testwerte überschreiben: währenddessen anhalten, am Ende wieder starten.
+D=/data/local/tmp/akkuanzeige; . $D/akku_lib.sh
+WAS=0; akku_running $D/pid && WAS=1; sh $D/stop.sh >/dev/null 2>&1
 
 # p) App installiert, Receiver läuft auch vor dem ersten Entsperren (direct boot)
 dumpsys package $P 2>/dev/null | grep -qiE 'direct_?boot_?aware' && ok || bad "p: App fehlt oder nicht direct-boot-aware"
-# p2) Android darf der App (ohne Oberfläche, nie "benutzt") die Benachrichtigungs-Berechtigung nicht entziehen
+# p2) Android darf der App die Benachrichtigungs-Berechtigung nicht entziehen
 appops get $P AUTO_REVOKE_PERMISSIONS_IF_UNUSED 2>/dev/null | grep -q ignore && ok || bad "p2: Berechtigung kann bei Nichtnutzung entzogen werden (appops)"
 
-# m1) Status von root: Benachrichtigung, Umlaute unverändert, Zahl als Bitmap-Symbol
-clear; send --es kind status --ei pct 35 --es title "$TITLE" --es text "3,79 V · lädt · 18:26"
-has 1 && ok || bad "m1: keine Status-Benachrichtigung"
-rec | grep -q "kein Laden nötig" && ok || bad "m1: Text mit Umlaut fehlt"
-rec | grep -q "typ=BITMAP" && ok || bad "m1: Symbol ist kein Bitmap"
-# Symbol in der Statusleiste: Android blendet stille Benachrichtigungen dort aus (hideSilentStatusBar),
-# deshalb braucht der Status-Kanal die Wichtigkeit "Standard" (3) ohne Ton, wie bei Battery Guru
-rec | grep "NotificationRecord(" | grep " id=1 " | grep -q "importance=3" && ok || bad "m1: Status ist still eingestuft, Symbol fehlt in der Statusleiste"
+# l1-l3) Texte und Kanalname in den drei Sprachen (Protokoll 2: die App schreibt die Texte)
+for L in de en zh-CN; do
+  lang $L; clear; st 35 3790 charging
+  case $L in
+    de) T="Akku ca. 35 % · bald laden"; X="3,79 V · lädt"; C=Akkustand ;;
+    en) T="Battery approx. 35% · charge soon"; X="3.79 V · charging"; C="Battery level" ;;
+    zh-CN) T="电量约 35% · 请尽快充电"; X="3.79 V · 正在充电"; C="电量" ;;
+  esac
+  seen "$T" && ok || bad "l $L: Titel [$T] fehlt"
+  seen "$X" && ok || bad "l $L: Text [$X] fehlt"
+  chan status_v2 "$C" && ok || bad "l $L: Kanalname [$C] fehlt"
+done
 
-# m2) derselbe Broadcast von der ADB-Shell-UID (ohne Root) muss abgewiesen werden.
-#     Gegenprobe gegen ein leeres Bestehen: wirklich UID 2000, wirklich gesendet, und von root angenommen.
+lang en
+# f) Fehlmessung und Ladegrenze
+clear; st -1 -1 none
+seen "Battery: reading failed" && ok || bad "f: Fehlmessung"
+st 90 4337 limit
+seen "charge limit reached, not charging" && ok || bad "f: Ladegrenze"
+
+# n1) Status, dann Warnung: genau EINE Benachrichtigung (Befund 30.11.: zwei wurden gruppiert, die Zahl verschwand)
+clear; st 35 3790 none; wn low 15 3713
+[ "$(count)" = 1 ] && ok || bad "n1: $(count) Benachrichtigungen statt 1"
+rec | grep "NotificationRecord(" | grep " id=1 " | grep -q "channel=warnings" && ok || bad "n1: Warnung nicht als ID 1 im Kanal warnings"
+dumpsys notification --noredact 2>/dev/null | grep "pkg=$P " | grep -q AUTOGROUP && bad "n1: Android hat gruppiert" || ok
+seen "Battery almost empty: approx. 15%" && ok || bad "n1: Warntext"
+seen "typ=BITMAP" && ok || bad "n1: Symbol ist kein Bitmap"
+wn empty 0 3391
+seen "Battery empty: shutting down in 1 minute" && ok || bad "n1: Text empty"
+wn empty_noshutdown 0 3363
+seen "Battery empty: charge now" && ok || bad "n1: Text empty_noshutdown"
+# n2) danach wieder Status: weiter eine Benachrichtigung, still im Kanal status_v2 (Wichtigkeit 3, Symbol sichtbar)
+st 35 3790 none
+[ "$(count)" = 1 ] && ok || bad "n2: $(count) Benachrichtigungen statt 1"
+rec | grep "NotificationRecord(" | grep " id=1 " | grep "channel=status_v2" | grep -q "importance=3" && ok || bad "n2: Status nicht still in status_v2"
+
+# v) Nachricht eines v5-Moduls (fertige Texte) wird unverändert gezeigt
+clear; send --es kind status --ei pct 35 --es title "LEGACY 35" --es text x
+seen "LEGACY 35" && ok || bad "v: v5-Nachricht nicht angezeigt"
+
+# m2) derselbe Broadcast von der ADB-Shell-UID (ohne Root) muss abgewiesen werden
 clear
 [ "$(su 2000 -c 'id -u' 2>/dev/null)" = 2000 ] && ok || bad "m2: su 2000 läuft nicht als UID 2000"
-out=$(su 2000 -c "$S --es kind status --ei pct 35 --es title m2 --es text m2" 2>&1); sleep 2
+out=$(su 2000 -c "$S --es kind status --ei pct 35 --ei mv 3790 --es cable none" 2>&1); sleep 2
 case "$out" in *"Broadcast completed"*) ok ;; *) bad "m2: Broadcast als UID 2000 nicht gesendet [$out]" ;; esac
 has 1 && bad "m2: Broadcast ohne Root wurde angenommen" || ok
-send --es kind status --ei pct 35 --es title m2 --es text m2
-has 1 && ok || bad "m2: Gegenprobe, derselbe Broadcast von root kommt nicht an"
+st 35 3790 none
+hasw 1 && ok || bad "m2: Gegenprobe, derselbe Broadcast von root kommt nicht an"
 
 # m3) App gestoppt (force-stop) -> Broadcast kommt trotzdem an
-clear; am force-stop $P; send --es kind status --ei pct 35 --es title "$TITLE" --es text x
-has 1 && ok || bad "m3: nach force-stop nicht zugestellt"
+clear; am force-stop $P; st 35 3790 none
+hasw 1 && ok || bad "m3: nach force-stop nicht zugestellt"
 
-# m4) Warnung: eigene Benachrichtigung (ID 2) im Kanal "warnings"
-clear; send --es kind warn --ei pct 15 --es title "Akku fast leer: ca. 15 %" --es text "Jetzt laden"
-rec | grep "NotificationRecord(" | grep " id=2 " | grep -q "channel=warnings" && ok || bad "m4: keine Warnung im Kanal warnings"
+# m5) cancel entfernt alles
+st 35 3790 none; wn low 15 3713; clear
+[ "$(count)" = 0 ] && ok || bad "m5: nach cancel noch Benachrichtigungen"
 
-# m5) cancel entfernt Status und Warnung
-send --es kind status --ei pct 35 --es title "$TITLE" --es text x; clear
-cmd notification list 2>/dev/null | grep -q "|$P|" && bad "m5: nach cancel noch Benachrichtigungen" || ok
+# s) App-Symbol: Launcher-Eintrag öffnet die Einstellungen
+cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>/dev/null | grep -q "$P" && ok || bad "s: kein App-Symbol (Launcher)"
+am start -W -n $P/.SettingsActivity >/dev/null 2>&1; sleep 2
+dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|ResumedActivity" | grep -q "$P/.SettingsActivity" && ok || bad "s: Einstellungen nicht im Vordergrund (Display entsperrt?)"
+input keyevent KEYCODE_BACK
 
+lang "$PREV"
+[ $WAS = 1 ] && sh $D/start.sh >/dev/null 2>&1
 if [ $fail -eq 0 ]; then echo "PASS $pass"; else echo "FAILED $fail, PASS $pass"; fi

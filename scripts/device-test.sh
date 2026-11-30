@@ -11,6 +11,7 @@ adb push module/. "$M/" >/dev/null
 run() { printf '%s\n' "$1" | adb shell su; }
 fail=0
 for t in "cd $D && sh akku_test.sh" \
+         "sh $D/guard_test.sh" \
          "sh $D/app_test.sh" \
          "cd $D && sh akkuanzeige_test.sh" \
          "sh $D/check_stop.sh" \
