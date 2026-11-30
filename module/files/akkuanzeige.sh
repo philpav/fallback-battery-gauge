@@ -20,16 +20,18 @@ IIO="$SYS/bus/iio/devices/iio:device0"
 PS="$SYS/class/power_supply"
 # Benachrichtigungen über die App „Akkuanzeige“: Zahl im Statusleisten-Symbol, Text, Warnungen.
 # Nur root darf ihr senden (Signatur-Berechtigung). Vibration und Herunterfahren hängen nicht von ihr ab.
-app() {     # <kind status|warn|cancel> <pct, -1 = unbekannt> <titel> <text> – blockiert höchstens 15 s
-  timeout 15 am broadcast -f 0x20 -n "$APP_PKG/.UpdateReceiver" -a "$APP_PKG.UPDATE" \
-    --es kind "$1" --ei pct "$2" --es title "$3" --es text "$4" >/dev/null 2>&1
+# Protokoll 2: nur Zahlen und Kennungen, die App macht daraus Texte in der eingestellten Sprache.
+app() {     # <extras...> – blockiert höchstens 15 s
+  timeout 15 am broadcast -f 0x20 -n "$APP_PKG/.UpdateReceiver" -a "$APP_PKG.UPDATE" "$@" >/dev/null 2>&1
 }
-notify() { app status "$1" "$2" "$3"; }   # <pct> <titel> <text> – still, nicht wegwischbar
-warn() {    # <pct> <titel> <text> – mit Ton (Kanal „Warnungen“) und Vibration
-  app warn "$1" "$2" "$3"
+notify() {  # <pct, -1 = Fehlmessung> <mv, -1 = Fehlmessung> <cable none|charging|idle> – still, nicht wegwischbar
+  app --es kind status --ei pct "$1" --ei mv "$2" --es cable "$3"
+}
+warn() {    # <reason low|empty> <pct> <mv> – mit Ton (Kanal „Warnungen“) und Vibration
+  app --es kind warn --es reason "$1" --ei pct "$2" --ei mv "$3"
   cmd vibrator_manager synced oneshot 800 >/dev/null 2>&1
 }
-cancel() { app cancel -1 "" ""; }
+cancel() { app --es kind cancel; }
 rd() { cat "$1" 2>/dev/null; }
 
 measure() {  # setzt OK, V_MV, I_MA, IIN_MA, ONLINE, STATUS, AND_UV
@@ -47,50 +49,48 @@ measure() {  # setzt OK, V_MV, I_MA, IIN_MA, ONLINE, STATUS, AND_UV
 }
 
 if [ $ONCE = 0 ]; then
-  if akku_running "$PIDF"; then echo "läuft bereits"; exit 1; fi
+  if akku_running "$PIDF"; then echo "already running"; exit 1; fi
   echo $$ > "$PIDF"
   trap 'rm -f "$PIDF"' EXIT
   [ -f "$LOG" ] || echo "zeit;v_mv;i_ma;iin_ma;online;status;ocv_mv;avg_mv;pct" > "$LOG"
-  [ -n "$(pm path "$APP_PKG" 2>/dev/null)" ] || echo "App $APP_PKG fehlt – keine Benachrichtigungen (Vibration und Herunterfahren laufen weiter)"
+  [ -n "$(pm path "$APP_PKG" 2>/dev/null)" ] || echo "app $APP_PKG missing: no notifications (vibration and shutdown still work)"
 fi
 
-HIST=""; RETIRE=0; WARNED20=0; N=0; LOWV=0
+HIST=""; RETIRE=0; WARNED20=0; N=0; LOWC=0
 while :; do
-  N=$(( N + 1 )); NOW=$(date +%H:%M)
+  N=$(( N + 1 ))
   measure
   if [ $OK = 0 ]; then
-    NPCT=-1; TITLE="Akku: Messung fehlgeschlagen"; TEXT="Sensor nicht lesbar · $NOW"
+    NPCT=-1; NMV=-1; CABLE=none; LINE="reading failed"
   else
     CABLE=$(cable_state "$ONLINE" "$STATUS" "$IIN_MA")
-    CHG=0; [ "$CABLE" = "lädt" ] && CHG=1
+    CHG=0; [ "$CABLE" = charging ] && CHG=1
     OCV=$(ocv_correct $V_MV $I_MA $CHG)
     set -- $HIST $OCV; while [ $# -gt 5 ]; do shift; done; HIST="$*"
-    AVG=$(avg "$HIST"); PCT=$(round5 "$(soc_from_mv "$AVG")"); NPCT=$PCT
-    TITLE="Akku ca. $PCT % · $(verdict $PCT)"
-    TEXT="$(fmt_volt $AVG) · $CABLE · $NOW"
+    AVG=$(avg "$HIST"); PCT=$(round5 "$(soc_from_mv "$AVG")"); NPCT=$PCT; NMV=$AVG
+    LINE="approx. $PCT % · $(fmt_volt $AVG) · $CABLE"
     [ $ONCE = 0 ] && echo "$(date '+%Y-%m-%d %H:%M:%S');$V_MV;$I_MA;$IIN_MA;$ONLINE;$STATUS;$OCV;$AVG;$PCT" >> "$LOG"
   fi
 
-  if [ $ONCE = 1 ]; then echo "$TITLE"; echo "$TEXT"; exit 0; fi
-  notify "$NPCT" "$TITLE" "$TEXT"
+  if [ $ONCE = 1 ]; then echo "$LINE"; exit 0; fi
+  notify "$NPCT" "$NMV" "$CABLE"
 
-  # Herunterfahren (Entladetest 29.11.: Android tut es mit diesem Akku nie, das Handy lief bis ~2,8 V):
-  # ab 3,40 V Warnung, einen Durchlauf später sauber herunterfahren – außer es lädt inzwischen
-  if [ $OK = 1 ] && shutdown_due "$AVG" "$CHG"; then
-    if [ $LOWV = 1 ]; then
-      echo "Akku leer – Handy wird heruntergefahren"
-      svc power shutdown >/dev/null 2>&1; exit 0
-    fi
-    LOWV=1
-    warn "$PCT" "Akku leer: Handy fährt in 1 Minute herunter" "Zum Abbrechen Ladegerät anstecken · $(fmt_volt $AVG) · $NOW"
-  else
-    LOWV=0
+  # Herunterfahren (Entladetest 29.11.: Android tut es mit diesem Akku nie, das Handy lief bis ~2,8 V).
+  # Nach der ungeglätteten OCV (Befund 30.11.: der Durchschnitt kam unter Last zu spät):
+  # 1. Durchlauf an/unter der Grenze warnen, 2. in Folge sauber herunterfahren – außer es lädt inzwischen.
+  # Eine Fehlmessung dazwischen lässt den Zähler stehen.
+  if [ $OK = 1 ]; then LOWC=$(low_count $LOWC $OCV $CHG $SHUTDOWN_MV); fi
+  if [ $OK = 1 ] && [ $LOWC -ge 2 ]; then
+    echo "battery empty: shutting down"
+    svc power shutdown >/dev/null 2>&1; exit 0
+  elif [ $OK = 1 ] && [ $LOWC = 1 ]; then
+    warn empty "$PCT" "$AVG"
   fi
 
   # Warnungen: einmal beim Unterschreiten von 20 %, unter 10 % alle 10 Durchläufe
-  if [ $OK = 1 ] && [ $LOWV = 0 ]; then
+  if [ $OK = 1 ] && [ $LOWC = 0 ]; then
     if [ $PCT -lt 20 ] && { [ $WARNED20 = 0 ] || { [ $PCT -lt 10 ] && [ $(( N % 10 )) = 0 ]; }; }; then
-      warn "$PCT" "Akku fast leer: ca. $PCT %" "Jetzt laden · $(fmt_volt $AVG) · $NOW"
+      warn low "$PCT" "$AVG"
       WARNED20=1
     fi
     [ $PCT -ge 25 ] && WARNED20=0
@@ -100,7 +100,7 @@ while :; do
   if [ $OK = 1 ] && really_readable "$AND_UV" "$V_MV"; then RETIRE=$(( RETIRE + 1 )); else RETIRE=0; fi
   if [ $RETIRE -ge 3 ]; then
     cancel
-    echo "Akku wieder lesbar – Anzeige beendet"; exit 0
+    echo "battery readable again: display stopped"; exit 0
   fi
   sleep "$INTERVAL"
 done

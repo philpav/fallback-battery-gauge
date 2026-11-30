@@ -7,4 +7,4 @@ sh $DIR/stop.sh >/dev/null 2>&1
 echo 1 > $DIR/pid          # PID 1 (init) lebt immer -> simuliert fremden Prozess mit alter Nummer
 sh $M/service.sh
 out=$(cat $DIR/service.out); n=$(ps -A -o ARGS 2>/dev/null | grep -c "^sh $DIR/akkuanzeige.sh$")
-case "$out" in gestartet*) [ "$n" = 1 ] && echo "PASS (\"$out\", Prozesse: $n)" || echo "FAIL Prozesse: $n";; *) echo "FAIL service.out: [$out]";; esac
+case "$out" in started*) [ "$n" = 1 ] && echo "PASS (\"$out\", Prozesse: $n)" || echo "FAIL Prozesse: $n";; *) echo "FAIL service.out: [$out]";; esac

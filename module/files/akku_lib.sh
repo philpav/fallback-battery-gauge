@@ -47,21 +47,15 @@ avg() {           # "<wert> <wert> ..."
   [ $n -gt 0 ] && echo $(( s / n ))
 }
 
-verdict() {       # <pct>
-  if [ "$1" -ge 40 ]; then echo "kein Laden nötig"
-  elif [ "$1" -ge 20 ]; then echo "bald laden"
-  else echo "jetzt laden"; fi
+cable_state() {   # <usb_online> <status> <iin_ma> -> none | charging | idle (Kennung für Protokoll 2)
+  if [ "$1" != 1 ]; then echo none
+  elif [ "$2" = Charging ] && [ "$3" -gt 100 ]; then echo charging
+  else echo idle; fi
 }
 
-cable_state() {   # <usb_online> <status> <iin_ma>
-  if [ "$1" != 1 ]; then echo "kein Kabel"
-  elif [ "$2" = Charging ] && [ "$3" -gt 100 ]; then echo "lädt"
-  else echo "Kabel steckt, lädt NICHT"; fi
-}
-
-fmt_volt() {      # <mv> -> "4,02 V"
+fmt_volt() {      # <mv> -> "4.02 V" (nur für --once; die App formatiert selbst)
   local c=$(( ($1 + 5) / 10 ))
-  echo "$(( c / 100 )),$(printf '%02d' $(( c % 100 ))) V"
+  echo "$(( c / 100 )).$(printf '%02d' $(( c % 100 ))) V"
 }
 
 akku_running() {  # <pid-datei> – Exit 0 nur, wenn die PID darin wirklich die Akkuanzeige ist
@@ -86,6 +80,7 @@ really_readable() {  # <android voltage_now µV> <pmic mV> – Akku wieder lesba
   [ "$1" != 4200000 ] && agrees "$1" "$2"
 }
 
-shutdown_due() {  # <geglättete Spannung mV> <lädt 0|1> – Akku leer und lädt nicht?
-  [ "$2" != 1 ] && [ "$1" -le "$SHUTDOWN_MV" ]
+low_count() {     # <bisher> <ocv mV, ungeglättet> <lädt 0|1> <grenze mV> -> Durchläufe in Folge an/unter der Grenze
+  # Befund 30.11.: der 5-Minuten-Durchschnitt reagierte unter Last 2-3 Minuten zu spät. 1 = warnen, 2 = herunterfahren.
+  if [ "$3" = 1 ] || [ "$2" -gt "$4" ]; then echo 0; else echo $(( $1 + 1 )); fi
 }

@@ -7,9 +7,9 @@ if akku_running $DIR/pid; then
   kill $P; pkill -P $P 2>/dev/null   # laufendes sleep beenden, sonst wirkt TERM erst nach bis zu 60 s
   i=0; while kill -0 $P 2>/dev/null && [ $i -lt 5 ]; do sleep 1; i=$((i+1)); done
   kill -0 $P 2>/dev/null && kill -9 $P
-  echo "gestoppt"
+  echo "stopped"
 else
-  echo "lief nicht"
+  echo "not running"
 fi
 rm -f $DIR/pid
 # Benachrichtigungen der App entfernen

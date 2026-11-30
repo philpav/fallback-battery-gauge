@@ -40,22 +40,16 @@ assert_eq 0   "$(round5 0)"   "round5 0"
 assert_eq 4400 "$(avg "4400 4380 4390 4410 4420")" "avg gleichmäßig"
 assert_eq 4180 "$(avg "4400 4400 4400 4400 3300")" "avg mit Spitze"
 
-# verdict: Stufen
-assert_eq "kein Laden nötig" "$(verdict 40)" "verdict 40"
-assert_eq "bald laden"       "$(verdict 39)" "verdict 39"
-assert_eq "bald laden"       "$(verdict 20)" "verdict 20"
-assert_eq "jetzt laden"      "$(verdict 19)" "verdict 19"
+# cable_state: Kennungen fuer Protokoll 2
+assert_eq "charging" "$(cable_state 1 Charging 1500)"    "cable laedt"
+assert_eq "idle"     "$(cable_state 1 Charging 20)"      "cable kaum Strom"
+assert_eq "idle"     "$(cable_state 1 "Not charging" 0)" "cable blockiert"
+assert_eq "none"     "$(cable_state 0 Discharging 0)"    "cable ab"
 
-# cable_state
-assert_eq "lädt"                     "$(cable_state 1 Charging 1500)"       "cable lädt"
-assert_eq "Kabel steckt, lädt NICHT" "$(cable_state 1 Charging 20)"         "cable kaum Strom"
-assert_eq "Kabel steckt, lädt NICHT" "$(cable_state 1 "Not charging" 0)"    "cable blockiert"
-assert_eq "kein Kabel"               "$(cable_state 0 Discharging 0)"       "cable ab"
-
-# fmt_volt: Dezimalkomma, gerundet
-assert_eq "4,02 V" "$(fmt_volt 4021)" "fmt 4021"
-assert_eq "4,03 V" "$(fmt_volt 4025)" "fmt 4025"
-assert_eq "4,00 V" "$(fmt_volt 3995)" "fmt 3995"
+# fmt_volt: Dezimalpunkt, gerundet (nur fuer --once)
+assert_eq "4.02 V" "$(fmt_volt 4021)" "fmt 4021"
+assert_eq "4.03 V" "$(fmt_volt 4025)" "fmt 4025"
+assert_eq "4.00 V" "$(fmt_volt 3995)" "fmt 3995"
 
 # is_num: kaputte Sensorwerte erkennen
 is_num 4392;                      assert_eq 0 $? "is_num 4392"
@@ -82,11 +76,15 @@ really_readable 4200000 4200; assert_eq 1 $? "readable fester Wert, echte 4,20 V
 really_readable 4290000 4300; assert_eq 0 $? "readable echte Werte"
 really_readable 0 4300;       assert_eq 1 $? "readable 0"
 
-# shutdown_due (Entladetest 29.11.: Android fährt nie selbst herunter, Handy lief bis 2,8 V):
-# bei geglätteter Spannung <= 3,40 V herunterfahren, außer es lädt
-shutdown_due 3400 0; assert_eq 0 $? "shutdown 3,40 V"
-shutdown_due 3401 0; assert_eq 1 $? "shutdown 3,401 V"
-shutdown_due 3300 1; assert_eq 1 $? "shutdown lädt"
-shutdown_due 2826 0; assert_eq 0 $? "shutdown 2,83 V"
+# low_count (Befund 30.11.): Herunterfahren nach der ungeglaetteten OCV, zwei Durchlaeufe in Folge.
+# Messreihe 30.11. 19:19-19:25 (OCV mit 45 mOhm): Warnung bei 3391, Herunterfahren bei 3295.
+c=0
+for o in 3534 3512 3502 3515 3490; do c=$(low_count $c $o 0 3400); done
+assert_eq 0 "$c" "low_count Reihe bis 3490"
+c=$(low_count $c 3391 0 3400); assert_eq 1 "$c" "low_count 3391 (Warnung)"
+c=$(low_count $c 3295 0 3400); assert_eq 2 "$c" "low_count 3295 (Herunterfahren)"
+assert_eq 0 "$(low_count 1 3300 1 3400)" "low_count laedt"
+assert_eq 1 "$(low_count 0 3400 0 3400)" "low_count Gleichheit zaehlt"
+assert_eq 0 "$(low_count 1 3401 0 3400)" "low_count wieder darueber"
 
 if [ $fail -eq 0 ]; then echo "PASS $pass"; exit 0; else echo "FAILED $fail, PASS $pass"; exit 1; fi
