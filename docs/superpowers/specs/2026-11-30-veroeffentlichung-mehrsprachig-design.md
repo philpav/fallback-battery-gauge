@@ -368,3 +368,38 @@ Sprache ändern  →
   - Die Warnung klingelt, der folgende Status bleibt still.
   - Der Einstellungsbildschirm öffnet sich über das App-Symbol.
   - Eine geänderte Einstellung kommt in `settings.conf` an.
+
+### Rückfragen aus der Prüfung des Nachtrags (entschieden)
+
+- **Das Skript stirbt, während das Laden angehalten ist** (SIGKILL, Absturz). Dann würde nichts den Schalter zurücksetzen. Entscheidung (Claude): **ein Wächter als Totmannschalter.**
+  - Das Skript schreibt in jedem Durchlauf die Datei `$DIR/heartbeat`.
+  - Wenn es das Laden anhält, startet es `guard.sh` losgelöst (`setsid`). Es darf immer nur einen Wächter geben (`guard.pid`, Prüfung wie bei `akku_running`).
+  - Der Wächter prüft alle 60 s:
+    - Ist der Schalter wieder `1`, beendet er sich.
+    - Ist `heartbeat` älter als 180 s, setzt er den Schalter auf `1`, schreibt `guard: charging re-enabled (display not running)` in `akkuanzeige.out` und beendet sich.
+  - Für die Tests lassen sich Abstände und Alter über `GUARD_INTERVAL` und `GUARD_MAX_AGE` setzen.
+  - Restrisiko: Skript und Wächter werden beide hart beendet. Dann setzt erst `service.sh` beim nächsten Start den Schalter zurück. Das steht im README.
+- **Schreiben von `1` scheitert, oder beim Zurücklesen steht weiter `0`:**
+  - Das Skript schreibt eine Zeile in `akkuanzeige.out` und versucht es in jedem Durchlauf erneut.
+  - Die Anzeige zeigt dann `idle` („Kabel steckt, lädt NICHT“). Das stimmt, und es braucht keine neuen Texte.
+- **Gibt es andere Schreiber?** Am Gerät nur lesend geprüft (30.11.):
+  - Die Ladesteuerung des ROMs (LineageOS „Charging control“, Dienst `vendor.lineage.health`) ist aus (`charging_control_enabled=0`).
+  - Sie benutzt einen **anderen** Schalter: `/sys/module/qpnp_adaptive_charge/parameters/charging_enabled`.
+  - Unser Schalter `/sys/class/qcom-battery/charging_enabled` gehört nur root.
+  - Entscheidung (Claude): Das Skript liest den Schalter in jedem Durchlauf zurück. „Angehalten“ heißt: Das Skript hat angehalten **und** der Schalter steht auf `0`. Weicht der Schalter vom gewünschten Zustand ab, schreibt das Skript ihn neu und notiert es einmal in `akkuanzeige.out`.
+  - Das README rät, die Ladesteuerung des ROMs ausgeschaltet zu lassen, weil sie Androids festen Wert von 60 % benutzt. Ebenso rät es von anderen Lade-Tools wie ACC ab.
+- **Ob der Schalter überhaupt wirkt,** hat der Versuch am Gerät vom 30.11. 19:48 geklärt (siehe oben). Es gibt keine Schnittlinie für v6.
+- **Messreihe für den Abschalt-Test** (`log.csv` vom 30.11., Spalten `v_mv`/`i_ma`, entladen, ohne Kabel):
+
+  | Zeit | v_mv | i_ma |
+  |---|---|---|
+  | 19:19:41 | 3505 | 646 |
+  | 19:20:43 | 3489 | 510 |
+  | 19:21:43 | 3484 | 411 |
+  | 19:22:43 | 3428 | 1951 |
+  | 19:23:43 | 3402 | 1961 |
+  | 19:24:44 | 3316 | 1678 |
+  | 19:25:44 | 3218 | 1713 |
+  | 19:26:44 | 3027 | 1280 |
+
+  OCV mit R = 45 mΩ: 3534, 3512, 3502, 3515, 3490, 3391, 3295, 3084. Mit der neuen Regel kommt die Warnung beim Durchlauf mit 3391 und das Herunterfahren beim Durchlauf mit 3295.
