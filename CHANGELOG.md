@@ -23,7 +23,10 @@ versions are the module's `versionCode`.
   - The settings live in device-protected storage (`settings.conf`), so the
     script reads them before the first unlock.
 - `guard.sh`: a watchdog that re-enables charging if the display stops
-  while the charge limit has paused charging (180 s without a heartbeat).
+  while the charge limit has paused charging: at its next check if the display
+  process is gone, or after three checks in a row with a stale heartbeat
+  (a single late heartbeat after deep sleep does not count). It logs to
+  `guard.log`.
 - Install check (`customize.sh`): aborts on devices without the PM8550B
   PMIC channels, with a message in English and Chinese.
 - `updateJson`: the root manager reports new releases.

@@ -97,6 +97,14 @@ assert_eq 3400 "$(settings_get "$SF" shutdown_mv 3400 3200 3600)"    "settings a
 assert_eq 3400 "$(settings_get "$SF" fehlt 3400 3200 3600)"          "settings Schlüssel fehlt"
 assert_eq 4300 "$(settings_get "$SF" x 4300 4000 4400)"              "settings 9999 ausserhalb"
 assert_eq 4300 "$(settings_get "$SF.nicht-da" charge_limit_mv 4300 4000 4400)" "settings Datei fehlt"
+# Review-Befund 2: führende Nullen sind ungültig ("01" darf das Herunterfahren nicht ausschalten,
+# "04300" wäre in dash/bash oktal)
+printf 'shutdown_enabled=01\ncharge_limit_enabled=00\ncharge_limit_mv=04300\n' > "$SF"
+assert_eq 1    "$(settings_get "$SF" shutdown_enabled 1 0 1)"        "settings 01 -> Standard"
+assert_eq 0    "$(settings_get "$SF" charge_limit_enabled 0 0 1)"    "settings 00 -> Standard"
+assert_eq 4300 "$(settings_get "$SF" charge_limit_mv 4300 4000 4400)" "settings 04300 -> Standard"
+printf 'shutdown_enabled=0\n' > "$SF"
+assert_eq 0    "$(settings_get "$SF" shutdown_enabled 1 0 1)"        "settings 0 bleibt 0"
 : > "$SF"
 assert_eq 1    "$(settings_get "$SF" shutdown_enabled 1 0 1)"        "settings leere Datei"
 rm -f "$SF"

@@ -87,9 +87,12 @@ Charging is always enabled again:
 - when the display starts or stops (`stop.sh`, also on uninstall);
 - at boot.
 
-If the script dies while charging is paused, a small watchdog (`guard.sh`)
-enables charging again after 180 seconds without a sign of life. Only if both
-are killed at the same time does charging stay paused until the next boot.
+If the display stops while charging is paused, a small watchdog
+(`guard.sh`) enables charging again: within about a minute if the display
+process is gone, after about 6 minutes if it hangs. A single late sign of life
+after deep sleep does not count. The watchdog notes what it did in
+`guard.log`. Only if both are killed at the same time does charging stay
+paused until the next boot.
 
 Leave the ROM's own charging control (LineageOS „Charging control“) and
 other charging tools such as ACC turned off: they rely on Android's fixed 60 %
@@ -301,8 +304,9 @@ cell is rated for that is unknown. The optional charge limit stops earlier,
 which also puts less stress on the cell.
 
 **What if the display dies while the charge limit has paused charging?**
-The watchdog `guard.sh` enables charging again after 180 seconds. Every boot
-also starts with charging enabled.
+The watchdog `guard.sh` enables charging again within about a minute (about
+6 minutes if the display hangs instead of dying). Every boot also starts with
+charging enabled.
 
 **How do I change the language?**
 Tap the app icon, then „Change language“ (see [Language](#language)).
@@ -333,6 +337,7 @@ All files of the display are in `/data/local/tmp/akkuanzeige/`.
 ```sh
 cd /data/local/tmp/akkuanzeige
 cat akkuanzeige.out service.out   # start messages, charge limit changes, errors
+cat guard.log                     # what the charge-limit watchdog did
 tail -3 log.csv                   # the last readings, one per minute
 sh akkuanzeige.sh --once          # one reading, e.g. "approx. 70 % · 3.98 V · none"
 sh stop.sh; sh start.sh           # restart the display
@@ -387,8 +392,8 @@ although it should not:
 - `cat /sys/class/qcom-battery/charging_enabled` shows `0`;
 - turn the charge limit off in the settings, unplug the cable, or run
   `sh stop.sh`. Each of these writes `1`;
-- `guard: charging re-enabled (display not running)` in `akkuanzeige.out`
-  means the watchdog had to step in.
+- `guard: charging re-enabled (…)` in `guard.log` means the watchdog had to
+  step in.
 
 **The phone switched off unexpectedly**
 After restarting, look at the last lines of `log.csv`.
@@ -520,8 +525,9 @@ Ein Tipp auf das App-Symbol öffnet die Einstellungen:
 - **Sprache:** Deutsch, Englisch oder vereinfachtes Chinesisch. Ohne eigene
   Wahl folgt die App der Handysprache.
 
-Stirbt die Anzeige, während das Laden angehalten ist, gibt ein Wächter es nach
-spätestens drei Minuten wieder frei.
+Stirbt die Anzeige, während das Laden angehalten ist, gibt ein Wächter es
+innerhalb etwa einer Minute wieder frei. Hängt die Anzeige nur, dauert es etwa
+sechs Minuten.
 
 Getestet ist alles nur auf dem Motorola Edge+ 2023 (`rtwo`). Die Nutzung
 erfolgt auf eigene Gefahr.

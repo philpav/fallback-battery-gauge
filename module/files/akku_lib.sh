@@ -58,10 +58,15 @@ fmt_volt() {      # <mv> -> "4.02 V" (nur für --once; die App formatiert selbst
   echo "$(( c / 100 )).$(printf '%02d' $(( c % 100 ))) V"
 }
 
-akku_running() {  # <pid-datei> – Exit 0 nur, wenn die PID darin wirklich die Akkuanzeige ist
+proc_is() {       # <pid-datei> <name> – Exit 0 nur, wenn die PID darin ein Prozess mit <name> in der Kommandozeile ist
   local p; p=$(cat "$1" 2>/dev/null)
   is_num "$p" || return 1
-  grep -q "akkuanzeige.sh" "/proc/$p/cmdline" 2>/dev/null
+  if [ -r "/proc/$p/cmdline" ]; then grep -q "$2" "/proc/$p/cmdline" 2>/dev/null
+  else ps -p "$p" -o command= 2>/dev/null | grep -q "$2"; fi
+}
+
+akku_running() {  # <pid-datei> – Exit 0 nur, wenn die PID darin wirklich die Akkuanzeige ist
+  proc_is "$1" "akkuanzeige.sh"
 }
 
 plausible() {     # <mv> <ma> – physikalisch mögliche Messung? (sonst als Fehlmessung behandeln)
@@ -90,7 +95,8 @@ low_count() {     # <bisher> <ocv mV, ungeglättet> <lädt 0|1> <grenze mV> -> D
 settings_get() {  # <datei> <schlüssel> <standard> <min> <max> – Ungültiges oder Fehlendes gilt als Standard
   local v
   v=$(sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n 1)
-  case "$v" in ''|*[!0-9]*) echo "$3"; return ;; esac
+  # nur kanonische Zahlen: "01"/"00" (Text-Vergleich) und "04300" (oktal in dash/bash) gelten als ungültig
+  case "$v" in ''|*[!0-9]*|0?*) echo "$3"; return ;; esac
   if [ "$v" -lt "$4" ] || [ "$v" -gt "$5" ]; then echo "$3"; else echo "$v"; fi
 }
 
@@ -109,10 +115,7 @@ charge_set() {    # <schalter> <0|1> – schreiben und zurücklesen; Exit 0 nur,
 }
 
 guard_running() { # <pid-datei> – Exit 0 nur, wenn die PID darin wirklich der Wächter ist
-  local p; p=$(cat "$1" 2>/dev/null)
-  is_num "$p" || return 1
-  if [ -r "/proc/$p/cmdline" ]; then grep -q "guard.sh" "/proc/$p/cmdline"
-  else ps -p "$p" -o command= 2>/dev/null | grep -q "guard.sh"; fi
+  proc_is "$1" "guard.sh"
 }
 
 heartbeat_age() { # <datei> -> Sekunden seit der letzten Änderung; 999999, wenn sie fehlt

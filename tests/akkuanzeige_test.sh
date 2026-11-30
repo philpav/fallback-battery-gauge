@@ -15,6 +15,10 @@ mkfake() { # <vbat_uV> <android_voltage_now_uV> [usb_online status iin_uA]
   mkdir -p $F/class/qcom-battery; echo 1 > $F/class/qcom-battery/charging_enabled
 }
 NODE=$F/class/qcom-battery/charging_enabled
+. $DIR/akku_lib.sh
+# Wächter der Testläufe beenden: ein übrig gebliebener (60-s-Takt) würde den nächsten Test blockieren
+# (kill -9: ein Wächter im sleep bearbeitet TERM erst nach dem sleep; nur Wächter des Test-Schalters)
+stopguards() { pkill -9 -f "guard.sh $NODE" 2>/dev/null; sleep 1; rm -f $DIR/pid.test.guard $DIR/pid.test.hb; }
 # Eigene Einstellungsdatei: die echten Einstellungen der App dürfen die Tests nicht beeinflussen (leer = Standard)
 export AKKU_SETTINGS=$DIR/settings.test; : > $AKKU_SETTINGS
 # Ersatz für svc/cmd/am/pm: protokolliert Aufrufe statt das Handy herunterzufahren, zu vibrieren
@@ -102,14 +106,26 @@ echo 4150000 > "$F/bus/iio/devices/iio:device0/in_voltage_pm8550b_vbat_sns_qbg_i
 sleep 4
 [ "$(cat $NODE)" = 1 ] && ok || bad "c2: nicht weitergeladen"
 grep -q "charge limit: paused at" $DIR/out.test && grep -q "charge limit: resumed at" $DIR/out.test && ok || bad "c2: Notizen [$(cat $DIR/out.test)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test; stopguards
 # c3) angehalten, dann Kabel ab -> Laden freigeben
 mkfake 4350000 4200000 1 Charging 2000000; mkfakebin
 PATH=$FB:$PATH INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
 sleep 2; [ "$(cat $NODE)" = 0 ] && ok || bad "c3: Vorbedingung, nicht angehalten"
 echo 0 > $F/class/power_supply/usb/online; sleep 4
 [ "$(cat $NODE)" = 1 ] && ok || bad "c3: nach Kabel ab nicht freigegeben"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test; stopguards
+# c6) Review-Befund 1: das Laden wird von außen freigegeben (z. B. vom Wächter nach einem Tiefschlaf), während
+#     die Anzeige angehalten hat -> sie übernimmt das, hält bei Bedarf neu an und startet dabei wieder einen Wächter
+printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
+mkfake 4350000 4200000 1 Charging 2000000; mkfakebin
+PATH=$FB:$PATH GUARD_INTERVAL=1 INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
+sleep 2; [ "$(cat $NODE)" = 0 ] && ok || bad "c6: Vorbedingung, nicht angehalten"
+echo 1 > $NODE; sleep 5
+[ "$(cat $NODE)" = 0 ] && guard_running $DIR/pid.test.guard && ok || bad "c6: nach Freigabe von außen kein Wächter [Schalter $(cat $NODE)]"
+# c7) Ende zu Ende: Anzeige hart beendet (kill -9, kein trap) während angehalten -> der Wächter gibt das Laden frei
+kill -9 "$(cat $DIR/pid.test)" 2>/dev/null; sleep 4
+[ "$(cat $NODE)" = 1 ] && ok || bad "c7: nach kill -9 bleibt das Laden angehalten"
+rm -f $DIR/pid.test; stopguards
 # c4) Ladegrenze aus, Schalter steht noch auf 0 (z. B. nach Absturz) -> Start gibt das Laden frei
 : > $AKKU_SETTINGS; mkfake 4000000 4200000; echo 0 > $NODE; mkfakebin
 PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
@@ -145,6 +161,7 @@ sleep 8
 dumpsys notification --noredact 2>/dev/null | grep -A40 "pkg=$AP " | grep -q -E "4[.,]31 V" && ok || bad "e: keine Status-Benachrichtigung der App mit den Werten dieses Laufs"
 kill "$(cat $DIR/pid.test 2>/dev/null)" 2>/dev/null; sleep 1
 am broadcast -f 0x20 -n $AP/.UpdateReceiver -a $AP.UPDATE --es kind cancel >/dev/null 2>&1
-rm -rf $F $DIR/pid.test $DIR/log.test.csv $AKKU_SETTINGS
-[ $WAS = 1 ] && sh $DIR/start.sh >/dev/null 2>&1
+rm -rf $F $DIR/pid.test $DIR/pid.test.hb $DIR/pid.test.guard $DIR/log.test.csv $AKKU_SETTINGS
+# ohne die Test-Einstellungen neu starten (exportiertes AKKU_SETTINGS würde sonst vererbt)
+[ $WAS = 1 ] && AKKU_SETTINGS= sh $DIR/start.sh >/dev/null 2>&1
 if [ $fail -eq 0 ]; then echo "PASS $pass"; else echo "FAILED $fail, PASS $pass"; fi

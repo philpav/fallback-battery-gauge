@@ -36,6 +36,7 @@ warn() {    # <reason low|empty|empty_noshutdown> <pct> <mv> – mit Ton (Kanal 
   cmd vibrator_manager synced oneshot 800 >/dev/null 2>&1
 }
 cancel() { app --es kind cancel; }
+start_guard() { setsid sh "$DIR/guard.sh" "$NODE" "$PIDF" </dev/null >/dev/null 2>&1 & }
 rd() { cat "$1" 2>/dev/null; }
 
 measure() {  # setzt OK, V_MV, I_MA, IIN_MA, ONLINE, STATUS, AND_UV
@@ -82,7 +83,7 @@ while :; do
   if [ $ONCE = 1 ]; then echo "$LINE"; exit 0; fi
 
   # Lebenszeichen für den Wächter, Einstellungen der App (jede Runde neu, Ungültiges = Standard)
-  : > "$DIR/heartbeat" 2>/dev/null
+  : > "$PIDF.hb" 2>/dev/null
   CL_ON=$(settings_get "$SETTINGS" charge_limit_enabled 0 0 1)
   CL_MV=$(settings_get "$SETTINGS" charge_limit_mv 4300 4000 4400)
   SD_ON=$(settings_get "$SETTINGS" shutdown_enabled 1 0 1)
@@ -90,6 +91,11 @@ while :; do
 
   # Ladegrenze: der Schalter wird nur angefasst, solange die Grenze an ist oder das Skript angehalten hat
   if [ -e "$NODE" ] && { [ "$CL_ON" = 1 ] || [ $PAUSED = 1 ]; }; then
+    # Als angehalten gilt nur: das Skript hat angehalten UND der Schalter steht auf 0. Hat jemand anderes
+    # (etwa der Wächter nach einem Tiefschlaf) freigegeben, gilt das; ein erneutes Anhalten startet wieder einen Wächter.
+    if [ $PAUSED = 1 ] && [ $RFAIL = 0 ] && [ "$(rd "$NODE")" = 1 ]; then
+      PAUSED=0; echo "charge limit: charging was re-enabled from outside"
+    fi
     if [ $OK = 1 ]; then ACT=$(charge_action "$CL_ON" "$CL_MV" "$OCV" "$ONLINE" $PAUSED)
     elif [ $PAUSED = 1 ]; then ACT=resume   # Fehlmessung: lieber laden als blind angehalten bleiben
     else ACT=keep; fi
@@ -97,12 +103,14 @@ while :; do
       pause)
         if charge_set "$NODE" 0; then
           PAUSED=1; RFAIL=0; echo "charge limit: paused at $OCV"
-          setsid sh "$DIR/guard.sh" "$NODE" </dev/null >/dev/null 2>&1 &
+          start_guard
         fi ;;
       resume)
         if charge_set "$NODE" 1; then PAUSED=0; RFAIL=0; echo "charge limit: resumed at ${OCV:-?}"
         else RFAIL=1; echo "charge limit: could not re-enable charging"; fi ;;
       keep)
+        # Solange angehalten ist, muss immer ein Wächter laufen
+        [ $PAUSED = 1 ] && ! guard_running "$PIDF.guard" && start_guard
         WANT=1; [ $PAUSED = 1 ] && WANT=0
         if [ "$(rd "$NODE")" != $WANT ]; then charge_set "$NODE" $WANT; echo "charge limit: switch reset to $WANT"; fi ;;
     esac
