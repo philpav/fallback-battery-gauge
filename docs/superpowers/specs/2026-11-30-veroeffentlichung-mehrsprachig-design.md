@@ -300,7 +300,13 @@ Sprache ändern  →
 ### Ladegrenze
 
 - **Schalter:** `/sys/class/qcom-battery/charging_enabled` (`1` = laden, `0` = angehalten; am 30.11. auf dem Gerät gefunden, Wert 1).
-  - Das Schreiben ist noch **unerprobt**. Der erste Schritt der Umsetzung ist ein Versuch am Gerät, mit dem OK des Nutzers.
+  - **Versuch am Gerät (30.11. 19:48, mit OK des Nutzers):**
+    - `0` stoppt den Ladestrom innerhalb von 5 s (`ichg` −1,46 A → 0).
+    - Das Handy läuft weiter über USB (Eingang 0,5–1,3 A).
+    - Android meldet abwechselnd `Not charging` und `Charging`. Das Skript darf sich deshalb nicht auf `status` verlassen, sondern merkt sich selbst, dass es angehalten hat.
+    - `1` setzt das Laden fort, nach 25–30 s ist wieder der volle Strom erreicht.
+    - Die Spannung fiel nach dem Anhalten in 30 s um 60 mV, das entspricht der I·R-Korrektur. 100 mV Abstand zwischen Anhalten und Weiterladen reichen.
+    - Offen ist nur noch, welchen Wert der Schalter nach einem Neustart hat.
   - Was zu prüfen ist:
     1. Stoppt der Ladestrom?
     2. Läuft das Handy dabei weiter über USB?
