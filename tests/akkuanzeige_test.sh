@@ -163,5 +163,5 @@ kill "$(cat $DIR/pid.test 2>/dev/null)" 2>/dev/null; sleep 1
 am broadcast -f 0x20 -n $AP/.UpdateReceiver -a $AP.UPDATE --es kind cancel >/dev/null 2>&1
 rm -rf $F $DIR/pid.test $DIR/pid.test.hb $DIR/pid.test.guard $DIR/log.test.csv $AKKU_SETTINGS
 # ohne die Test-Einstellungen neu starten (exportiertes AKKU_SETTINGS würde sonst vererbt)
-[ $WAS = 1 ] && AKKU_SETTINGS= sh $DIR/start.sh >/dev/null 2>&1
+[ $WAS = 1 ] && AKKU_SETTINGS='' sh $DIR/start.sh >/dev/null 2>&1
 if [ $fail -eq 0 ]; then echo "PASS $pass"; else echo "FAILED $fail, PASS $pass"; fi
