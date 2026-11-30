@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Akkuanzeige</string>
+    <string name="permission_update_label">Akkuanzeige aktualisieren</string>
+    <string name="channel_status">Akkustand</string>
+    <string name="channel_warnings">Warnungen</string>
+    <string name="decimal_separator">,</string>
+    <string name="status_title">Akku ca. %1$d %% · %2$s</string>
+    <string name="verdict_no_need">kein Laden nötig</string>
+    <string name="verdict_soon">bald laden</string>
+    <string name="verdict_now">jetzt laden</string>
+    <string name="status_text">%1$s · %2$s · %3$s</string>
+    <string name="cable_none">kein Kabel</string>
+    <string name="cable_charging">lädt</string>
+    <string name="cable_idle">Kabel steckt, lädt NICHT</string>
+    <string name="cable_limit">Ladegrenze erreicht, lädt nicht</string>
+    <string name="failed_title">Akku: Messung fehlgeschlagen</string>
+    <string name="failed_text">Sensor nicht lesbar · %1$s</string>
+    <string name="warn_low_title">Akku fast leer: ca. %1$d %%</string>
+    <string name="warn_low_text">Jetzt laden · %1$s · %2$s</string>
+    <string name="warn_empty_title">Akku leer: Handy fährt in 1 Minute herunter</string>
+    <string name="warn_empty_text">Zum Abbrechen Ladegerät anstecken · %1$s · %2$s</string>
+    <string name="warn_empty_noshutdown_title">Akku leer: bitte jetzt laden</string>
+    <string name="warn_empty_noshutdown_text">Automatisches Herunterfahren ist aus · %1$s · %2$s</string>
+</resources>

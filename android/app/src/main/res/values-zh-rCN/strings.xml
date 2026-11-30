@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated by Claude, not yet reviewed by a native speaker. -->
+<resources>
+    <string name="app_name">电量估算</string>
+    <string name="permission_update_label">更新电量估算</string>
+    <string name="channel_status">电量</string>
+    <string name="channel_warnings">警告</string>
+    <string name="decimal_separator">.</string>
+    <string name="status_title">电量约 %1$d%% · %2$s</string>
+    <string name="verdict_no_need">无需充电</string>
+    <string name="verdict_soon">请尽快充电</string>
+    <string name="verdict_now">立即充电</string>
+    <string name="status_text">%1$s · %2$s · %3$s</string>
+    <string name="cable_none">未连接充电器</string>
+    <string name="cable_charging">正在充电</string>
+    <string name="cable_idle">已连接，但未充电</string>
+    <string name="cable_limit">已达充电上限，未充电</string>
+    <string name="failed_title">电量：读取失败</string>
+    <string name="failed_text">传感器不可读 · %1$s</string>
+    <string name="warn_low_title">电量即将耗尽：约 %1$d%%</string>
+    <string name="warn_low_text">请立即充电 · %1$s · %2$s</string>
+    <string name="warn_empty_title">电量耗尽：1 分钟后关机</string>
+    <string name="warn_empty_text">连接充电器可取消 · %1$s · %2$s</string>
+    <string name="warn_empty_noshutdown_title">电量耗尽：请立即充电</string>
+    <string name="warn_empty_noshutdown_text">自动关机已关闭 · %1$s · %2$s</string>
+</resources>

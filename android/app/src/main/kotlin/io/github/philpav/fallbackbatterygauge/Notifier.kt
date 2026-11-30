@@ -10,7 +10,9 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
+import android.text.format.DateFormat
 import android.util.TypedValue
+import java.util.Date
 
 /** Posts the status and warning notifications with the estimate drawn as the status bar icon. */
 object Notifier {
@@ -20,40 +22,99 @@ object Notifier {
     private const val STATUS_CHANNEL = "status_v2"
     private const val LEGACY_STATUS_CHANNEL = "status"
     private const val WARN_CHANNEL = "warnings"
-    private const val STATUS_ID = 1
-    private const val WARN_ID = 2
+
+    // One notification for status and warning: with two, Android 17 auto-groups them and shows the
+    // app icon instead of the number (found 2026-11-30). A warning briefly takes over ID 1 with sound.
+    private const val ID = 1
+    private const val OLD_WARN_ID = 2 // v5
 
     fun show(context: Context, update: Update) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        ensureChannels(nm)
-        when (update.kind) {
-            Kind.STATUS -> nm.notify(
-                STATUS_ID,
-                builder(context, STATUS_CHANNEL, update)
-                    .setOngoing(true)
-                    .setOnlyAlertOnce(true)
-                    .setTimeoutAfter(STATUS_TIMEOUT_MS)
-                    .build(),
-            )
-            Kind.WARN -> nm.notify(
-                WARN_ID,
-                builder(context, WARN_CHANNEL, update).setTimeoutAfter(WARN_TIMEOUT_MS).build(),
-            )
-            Kind.CANCEL -> cancelAll(context)
+        if (update is Update.Cancel) {
+            cancelAll(context)
+            return
         }
+        ensureChannels(context, nm)
+        val (channel, title, text) = render(context, update)
+        val builder = Notification.Builder(context, channel)
+            .setSmallIcon(numberIcon(context, iconText(update)))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setShowWhen(false)
+            .setOngoing(true)
+            .setTimeoutAfter(STATUS_TIMEOUT_MS)
+        // The status never alerts; a warning alerts on every post (sound from the "warnings" channel).
+        if (channel == STATUS_CHANNEL) builder.setOnlyAlertOnce(true)
+        nm.cancel(OLD_WARN_ID)
+        nm.notify(ID, builder.build())
     }
 
     fun cancelAll(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.cancel(STATUS_ID)
-        nm.cancel(WARN_ID)
+        nm.cancel(ID)
+        nm.cancel(OLD_WARN_ID)
     }
 
-    /** Idempotent: creating an existing channel only updates its name. */
-    private fun ensureChannels(nm: NotificationManager) {
+    /** Channel, title and text for one update, in the app's language. */
+    private fun render(ctx: Context, u: Update): Triple<String, String, String> {
+        val time = DateFormat.getTimeFormat(ctx).format(Date())
+        val sep = ctx.getString(R.string.decimal_separator)
+        fun volt(mv: Int) = formatVolt(mv, sep)
+        return when (u) {
+            is Update.Status ->
+                if (u.failed) {
+                    Triple(STATUS_CHANNEL, ctx.getString(R.string.failed_title), ctx.getString(R.string.failed_text, time))
+                } else {
+                    val verdict = ctx.getString(
+                        when (verdict(u.pct)) {
+                            Verdict.NO_NEED -> R.string.verdict_no_need
+                            Verdict.SOON -> R.string.verdict_soon
+                            Verdict.NOW -> R.string.verdict_now
+                        },
+                    )
+                    val cable = ctx.getString(
+                        when (u.cable) {
+                            Cable.NONE -> R.string.cable_none
+                            Cable.CHARGING -> R.string.cable_charging
+                            Cable.IDLE -> R.string.cable_idle
+                            Cable.LIMIT -> R.string.cable_limit
+                        },
+                    )
+                    Triple(
+                        STATUS_CHANNEL,
+                        ctx.getString(R.string.status_title, u.pct, verdict),
+                        ctx.getString(R.string.status_text, volt(u.mv), cable, time),
+                    )
+                }
+            is Update.Warn -> when (u.reason) {
+                Reason.LOW -> Triple(
+                    WARN_CHANNEL,
+                    ctx.getString(R.string.warn_low_title, u.pct),
+                    ctx.getString(R.string.warn_low_text, volt(u.mv), time),
+                )
+                Reason.EMPTY -> Triple(
+                    WARN_CHANNEL,
+                    ctx.getString(R.string.warn_empty_title),
+                    ctx.getString(R.string.warn_empty_text, volt(u.mv), time),
+                )
+                Reason.EMPTY_NOSHUTDOWN -> Triple(
+                    WARN_CHANNEL,
+                    ctx.getString(R.string.warn_empty_noshutdown_title),
+                    ctx.getString(R.string.warn_empty_noshutdown_text, volt(u.mv), time),
+                )
+            }
+            is Update.Legacy -> Triple(if (u.warn) WARN_CHANNEL else STATUS_CHANNEL, u.title, u.text)
+            Update.Cancel -> error("cancel has no content")
+        }
+    }
+
+    /** Idempotent: creating an existing channel only updates its name (so it follows the language). */
+    private fun ensureChannels(ctx: Context, nm: NotificationManager) {
         nm.deleteNotificationChannel(LEGACY_STATUS_CHANNEL)
         nm.createNotificationChannel(
-            NotificationChannel(STATUS_CHANNEL, "Akkustand", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(STATUS_CHANNEL, ctx.getString(R.string.channel_status), NotificationManager.IMPORTANCE_DEFAULT).apply {
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -61,20 +122,11 @@ object Notifier {
             },
         )
         nm.createNotificationChannel(
-            NotificationChannel(WARN_CHANNEL, "Warnungen", NotificationManager.IMPORTANCE_HIGH).apply {
+            NotificationChannel(WARN_CHANNEL, ctx.getString(R.string.channel_warnings), NotificationManager.IMPORTANCE_HIGH).apply {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
     }
-
-    private fun builder(context: Context, channel: String, update: Update): Notification.Builder =
-        Notification.Builder(context, channel)
-            .setSmallIcon(numberIcon(context, update.iconText))
-            .setContentTitle(update.title)
-            .setContentText(update.text)
-            .setCategory(Notification.CATEGORY_STATUS)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setShowWhen(false)
 
     /** White text on a transparent 24 dp square, like every status bar icon. */
     private fun numberIcon(context: Context, text: String): Icon {

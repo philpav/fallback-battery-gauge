@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English is the base language; de and zh-CN are translations. Keep keys and placeholders identical (StringsTest). -->
+<resources>
+    <string name="app_name">Fallback Battery Gauge</string>
+    <string name="permission_update_label">Update the battery gauge</string>
+    <string name="channel_status">Battery level</string>
+    <string name="channel_warnings">Warnings</string>
+    <string name="decimal_separator">.</string>
+    <string name="status_title">Battery approx. %1$d%% · %2$s</string>
+    <string name="verdict_no_need">no need to charge</string>
+    <string name="verdict_soon">charge soon</string>
+    <string name="verdict_now">charge now</string>
+    <string name="status_text">%1$s · %2$s · %3$s</string>
+    <string name="cable_none">not plugged in</string>
+    <string name="cable_charging">charging</string>
+    <string name="cable_idle">plugged in, NOT charging</string>
+    <string name="cable_limit">charge limit reached, not charging</string>
+    <string name="failed_title">Battery: reading failed</string>
+    <string name="failed_text">sensor not readable · %1$s</string>
+    <string name="warn_low_title">Battery almost empty: approx. %1$d%%</string>
+    <string name="warn_low_text">Charge now · %1$s · %2$s</string>
+    <string name="warn_empty_title">Battery empty: shutting down in 1 minute</string>
+    <string name="warn_empty_text">Plug in a charger to cancel · %1$s · %2$s</string>
+    <string name="warn_empty_noshutdown_title">Battery empty: charge now</string>
+    <string name="warn_empty_noshutdown_text">Automatic shutdown is off · %1$s · %2$s</string>
+</resources>

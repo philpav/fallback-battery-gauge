@@ -13,6 +13,9 @@ class UpdateReceiver : BroadcastReceiver() {
         val update = parseUpdate(
             intent.getStringExtra("kind"),
             intent.getIntExtra("pct", -1),
+            intent.getIntExtra("mv", -1),
+            intent.getStringExtra("cable"),
+            intent.getStringExtra("reason"),
             intent.getStringExtra("title"),
             intent.getStringExtra("text"),
         ) ?: return
