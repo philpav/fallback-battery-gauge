@@ -12,7 +12,11 @@ mkfake() { # <vbat_uV> <android_voltage_now_uV> [usb_online status iin_uA]
   echo "${3:-0}" > $F/class/power_supply/usb/online
   echo "${4:-Discharging}" > $F/class/power_supply/battery/status
   echo "$2" > $F/class/power_supply/battery/voltage_now
+  mkdir -p $F/class/qcom-battery; echo 1 > $F/class/qcom-battery/charging_enabled
 }
+NODE=$F/class/qcom-battery/charging_enabled
+# Eigene Einstellungsdatei: die echten Einstellungen der App dürfen die Tests nicht beeinflussen (leer = Standard)
+export AKKU_SETTINGS=$DIR/settings.test; : > $AKKU_SETTINGS
 # Ersatz für svc/cmd/am/pm: protokolliert Aufrufe statt das Handy herunterzufahren, zu vibrieren
 # oder Benachrichtigungen zu posten. mkfakebin fail: am meldet einen Fehler (App fehlt).
 FB=$DIR/fakebin
@@ -87,6 +91,42 @@ mkfake 3700000 4200000; mkfakebin
 PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
 grep -q -- '--es kind warn --es reason low --ei pct 15 --ei mv 3713' $FB/calls && ok || bad "o: Warnung [$(cat $FB/calls)]"
 pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+# c1/c2) Ladegrenze 4,30 V: anhalten (Status zeigt limit), bei Grenze - 100 mV weiterladen
+printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
+mkfake 4350000 4200000 1 Charging 2000000; mkfakebin
+PATH=$FB:$PATH INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1 &
+sleep 2
+[ "$(cat $NODE)" = 0 ] && ok || bad "c1: nicht angehalten"
+grep -q -- '--es cable limit' $FB/calls && ok || bad "c1: Status ohne limit [$(cat $FB/calls)]"
+echo 4150000 > "$F/bus/iio/devices/iio:device0/in_voltage_pm8550b_vbat_sns_qbg_input"
+sleep 4
+[ "$(cat $NODE)" = 1 ] && ok || bad "c2: nicht weitergeladen"
+grep -q "charge limit: paused at" $DIR/out.test && grep -q "charge limit: resumed at" $DIR/out.test && ok || bad "c2: Notizen [$(cat $DIR/out.test)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test
+# c3) angehalten, dann Kabel ab -> Laden freigeben
+mkfake 4350000 4200000 1 Charging 2000000; mkfakebin
+PATH=$FB:$PATH INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
+sleep 2; [ "$(cat $NODE)" = 0 ] && ok || bad "c3: Vorbedingung, nicht angehalten"
+echo 0 > $F/class/power_supply/usb/online; sleep 4
+[ "$(cat $NODE)" = 1 ] && ok || bad "c3: nach Kabel ab nicht freigegeben"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test
+# c4) Ladegrenze aus, Schalter steht noch auf 0 (z. B. nach Absturz) -> Start gibt das Laden frei
+: > $AKKU_SETTINGS; mkfake 4000000 4200000; echo 0 > $NODE; mkfakebin
+PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
+[ "$(cat $NODE)" = 1 ] && ok || bad "c4: Start hat das Laden nicht freigegeben"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+# s2) Herunterfahren aus: kein svc, stattdessen Warnung empty_noshutdown
+printf 'shutdown_enabled=0\n' > $AKKU_SETTINGS; mkfake 3350000 4200000; mkfakebin
+PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 5 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
+grep -q '^svc power' $FB/calls && bad "s2: trotz Einstellung heruntergefahren" || ok
+grep -q -- '--es kind warn --es reason empty_noshutdown' $FB/calls && ok || bad "s2: keine Warnung empty_noshutdown [$(cat $FB/calls)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+# s3) Abschaltgrenze 3,30 V, Akku bei 3,35 V (OCV 3363) -> weder Warnung noch Herunterfahren
+printf 'shutdown_mv=3300\n' > $AKKU_SETTINGS; mkfake 3350000 4200000; mkfakebin
+PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 4 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
+grep -q -E '^svc power|reason empty' $FB/calls && bad "s3: Grenze 3300 nicht beachtet [$(cat $FB/calls)]" || ok
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+: > $AKKU_SETTINGS; rm -f $DIR/out.test
 rm -rf $FB
 # e) Status-Benachrichtigung kommt von der App (Zahl in der Statusleiste), nicht von Termux.
 #    Review I2: vorher Live-Anzeige stoppen und aufräumen (i/j posten über die echte App), dann einen
@@ -97,11 +137,14 @@ WAS=0; akku_running $DIR/pid && WAS=1; sh $DIR/stop.sh >/dev/null 2>&1
 am broadcast -f 0x20 -n $AP/.UpdateReceiver -a $AP.UPDATE --es kind cancel >/dev/null 2>&1; sleep 2
 cmd notification list 2>/dev/null | grep -q "|$AP|1|" && bad "e: Vorbedingung, alte Status-Benachrichtigung noch da" || ok
 mkfake 4300000 4200000
+# c5) stop.sh gibt das Laden frei (auch wenn die Anzeige schon steht)
+echo 0 > $NODE; AKKU_SYSROOT=$F sh $DIR/stop.sh >/dev/null 2>&1
+[ "$(cat $NODE)" = 1 ] && ok || bad "c5: stop.sh hat das Laden nicht freigegeben"
 INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
 sleep 8
 dumpsys notification --noredact 2>/dev/null | grep -A40 "pkg=$AP " | grep -q -E "4[.,]31 V" && ok || bad "e: keine Status-Benachrichtigung der App mit den Werten dieses Laufs"
 kill "$(cat $DIR/pid.test 2>/dev/null)" 2>/dev/null; sleep 1
 am broadcast -f 0x20 -n $AP/.UpdateReceiver -a $AP.UPDATE --es kind cancel >/dev/null 2>&1
-rm -rf $F $DIR/pid.test $DIR/log.test.csv
+rm -rf $F $DIR/pid.test $DIR/log.test.csv $AKKU_SETTINGS
 [ $WAS = 1 ] && sh $DIR/start.sh >/dev/null 2>&1
 if [ $fail -eq 0 ]; then echo "PASS $pass"; else echo "FAILED $fail, PASS $pass"; fi

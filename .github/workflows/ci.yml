@@ -39,6 +39,12 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TEST_SHELL: ${{ matrix.shell }}
         run: $TEST_SHELL tests/akku_test.sh
+      - name: Run tests/guard_test.sh
+        env:
+          AKKU_DIR: module/files
+          TMPDIR: ${{ runner.temp }}
+          TEST_SHELL: ${{ matrix.shell }}
+        run: $TEST_SHELL tests/guard_test.sh
 
   build:
     name: Build module zip

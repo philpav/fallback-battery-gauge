@@ -87,4 +87,37 @@ assert_eq 0 "$(low_count 1 3300 1 3400)" "low_count laedt"
 assert_eq 1 "$(low_count 0 3400 0 3400)" "low_count Gleichheit zaehlt"
 assert_eq 0 "$(low_count 1 3401 0 3400)" "low_count wieder darueber"
 
+# settings_get (Nachtrag 30.11.): Einstellungen der App, streng geprüft; Ungültiges gilt als Standard
+SF="${TMPDIR:-/data/local/tmp}/akku_settings_test.$$"
+printf 'charge_limit_enabled=1\ncharge_limit_mv=4240\nshutdown_enabled=2\nshutdown_mv=abc\nx=9999\n' > "$SF"
+assert_eq 1    "$(settings_get "$SF" charge_limit_enabled 0 0 1)"    "settings gültig 0/1"
+assert_eq 4240 "$(settings_get "$SF" charge_limit_mv 4300 4000 4400)" "settings gültig mV"
+assert_eq 1    "$(settings_get "$SF" shutdown_enabled 1 0 1)"        "settings 2 ausserhalb -> Standard"
+assert_eq 3400 "$(settings_get "$SF" shutdown_mv 3400 3200 3600)"    "settings abc -> Standard"
+assert_eq 3400 "$(settings_get "$SF" fehlt 3400 3200 3600)"          "settings Schlüssel fehlt"
+assert_eq 4300 "$(settings_get "$SF" x 4300 4000 4400)"              "settings 9999 ausserhalb"
+assert_eq 4300 "$(settings_get "$SF.nicht-da" charge_limit_mv 4300 4000 4400)" "settings Datei fehlt"
+: > "$SF"
+assert_eq 1    "$(settings_get "$SF" shutdown_enabled 1 0 1)"        "settings leere Datei"
+rm -f "$SF"
+
+# charge_action: Ladegrenze mit 100 mV Abstand; Kabel ab, Grenze aus oder OCV < 3700 geben das Laden frei
+assert_eq pause  "$(charge_action 1 4300 4300 1 0)" "charge Grenze erreicht"
+assert_eq keep   "$(charge_action 1 4300 4299 1 0)" "charge knapp darunter"
+assert_eq resume "$(charge_action 1 4300 4200 1 1)" "charge Grenze - 100"
+assert_eq keep   "$(charge_action 1 4300 4201 1 1)" "charge Grenze - 99"
+assert_eq resume "$(charge_action 1 4300 4350 0 1)" "charge Kabel ab"
+assert_eq resume "$(charge_action 0 4300 4350 1 1)" "charge Grenze aus"
+assert_eq resume "$(charge_action 1 4300 3600 1 1)" "charge OCV unter 3700"
+assert_eq keep   "$(charge_action 0 4300 4350 1 0)" "charge aus, nicht angehalten"
+assert_eq keep   "$(charge_action 1 4300 4350 0 0)" "charge ohne Kabel nie anhalten"
+
+# charge_set: schreibt und liest zurück
+CN="${TMPDIR:-/data/local/tmp}/akku_node_test.$$"
+echo 1 > "$CN"
+charge_set "$CN" 0; assert_eq 0 $? "charge_set 0 Exit"
+assert_eq 0 "$(cat "$CN")" "charge_set 0 Wert"
+charge_set "$CN.nicht/da" 1; assert_eq 1 $? "charge_set unmöglich"
+rm -f "$CN"
+
 if [ $fail -eq 0 ]; then echo "PASS $pass"; exit 0; else echo "FAILED $fail, PASS $pass"; exit 1; fi

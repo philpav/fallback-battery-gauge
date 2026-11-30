@@ -84,3 +84,39 @@ low_count() {     # <bisher> <ocv mV, ungeglättet> <lädt 0|1> <grenze mV> -> D
   # Befund 30.11.: der 5-Minuten-Durchschnitt reagierte unter Last 2-3 Minuten zu spät. 1 = warnen, 2 = herunterfahren.
   if [ "$3" = 1 ] || [ "$2" -gt "$4" ]; then echo 0; else echo $(( $1 + 1 )); fi
 }
+
+# --- Einstellungen der App und Ladegrenze (v6) ---
+
+settings_get() {  # <datei> <schlüssel> <standard> <min> <max> – Ungültiges oder Fehlendes gilt als Standard
+  local v
+  v=$(sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n 1)
+  case "$v" in ''|*[!0-9]*) echo "$3"; return ;; esac
+  if [ "$v" -lt "$4" ] || [ "$v" -gt "$5" ]; then echo "$3"; else echo "$v"; fi
+}
+
+charge_action() { # <an 0|1> <grenze mV> <ocv mV> <kabel 0|1> <angehalten 0|1> -> pause | resume | keep
+  # Anhalten ab der Grenze, weiterladen 100 mV darunter. Kabel ab, Grenze aus oder OCV < 3700 geben immer frei.
+  if [ "$5" = 1 ]; then
+    if [ "$1" != 1 ] || [ "$4" != 1 ] || [ "$3" -lt 3700 ]; then echo resume; return; fi
+    if [ "$3" -le $(( $2 - 100 )) ]; then echo resume; else echo keep; fi
+  elif [ "$1" = 1 ] && [ "$4" = 1 ] && [ "$3" -ge 3700 ] && [ "$3" -ge "$2" ]; then echo pause
+  else echo keep; fi
+}
+
+charge_set() {    # <schalter> <0|1> – schreiben und zurücklesen; Exit 0 nur, wenn der Wert danach dasteht
+  { echo "$2" > "$1"; } 2>/dev/null
+  [ "$(cat "$1" 2>/dev/null)" = "$2" ]
+}
+
+guard_running() { # <pid-datei> – Exit 0 nur, wenn die PID darin wirklich der Wächter ist
+  local p; p=$(cat "$1" 2>/dev/null)
+  is_num "$p" || return 1
+  if [ -r "/proc/$p/cmdline" ]; then grep -q "guard.sh" "/proc/$p/cmdline"
+  else ps -p "$p" -o command= 2>/dev/null | grep -q "guard.sh"; fi
+}
+
+heartbeat_age() { # <datei> -> Sekunden seit der letzten Änderung; 999999, wenn sie fehlt
+  local m
+  m=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null) || { echo 999999; return; }
+  echo $(( $(date +%s) - m ))
+}
