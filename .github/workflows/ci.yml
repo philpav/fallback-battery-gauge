@@ -45,6 +45,11 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TEST_SHELL: ${{ matrix.shell }}
         run: $TEST_SHELL tests/guard_test.sh
+      - name: Run install and metadata checks
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEST_SHELL: ${{ matrix.shell }}
+        run: $TEST_SHELL tests/check_customize.sh && $TEST_SHELL tests/check_meta.sh
 
   build:
     name: Build module zip

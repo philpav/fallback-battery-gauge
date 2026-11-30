@@ -1,6 +1,7 @@
 id=akkuanzeige
-name=Akkuanzeige (Übergang)
-version=5
-versionCode=5
+name=Fallback Battery Gauge
+version=6
+versionCode=6
 author=philpav
-description=Schätzt den Akkustand aus der echten Akkuspannung (PMIC), zeigt ihn als Zahl in der Statusleiste und fährt bei 3,40 V sauber herunter. Braucht die App „Akkuanzeige“ (APK im Release). Für Akkus, deren Ladestand das Handy nicht lesen kann.
+description=Estimates the battery level from the real cell voltage (PMIC) when the phone cannot read an aftermarket battery's fuel gauge. Shows it in the status bar (companion app in the release), shuts down cleanly when empty and can limit charging.
+updateJson=https://raw.githubusercontent.com/philpav/fallback-battery-gauge/main/update.json
