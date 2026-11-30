@@ -4,6 +4,50 @@ All notable changes to this module are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions are the module's `versionCode`.
 
+## [6] - 2026-11-30
+
+### Added
+- Texts in English, German and Simplified Chinese. The app follows the phone
+  language; the app icon opens a settings screen with a link to Android's
+  per-app language page. App name: „Fallback Battery Gauge“, „Akkuanzeige“,
+  „电量估算“. The Chinese texts are not yet reviewed by a native speaker.
+- Settings screen (tap the app icon):
+  - Charge limit, off by default: stops charging at ≈80/85/90/95 %
+    (4.18–4.385 V) via `/sys/class/qcom-battery/charging_enabled` and
+    resumes 100 mV below. Charging is always re-enabled on unplug, below
+    3.70 V, after a failed reading, when the limit is turned off, and when
+    the display starts or stops, at boot and on uninstall.
+  - Shutdown on/off (asks before turning off) and shutdown voltage
+    3.30–3.50 V. With the shutdown off the module warns every 10 minutes
+    instead.
+  - The settings live in device-protected storage (`settings.conf`), so the
+    script reads them before the first unlock.
+- `guard.sh`: a watchdog that re-enables charging if the display stops
+  while the charge limit has paused charging (180 s without a heartbeat).
+- Install check (`customize.sh`): aborts on devices without the PM8550B
+  PMIC channels, with a message in English and Chinese.
+- `updateJson`: the root manager reports new releases.
+- Chinese README (`README.zh-CN.md`); README sections on settings, supported
+  devices, language and a disclaimer.
+
+### Changed
+- One notification for status and warnings. With two, Android 17 grouped
+  them and showed the app icon instead of the number exactly when the battery
+  was low (found 2026-11-30). A warning now takes over the notification with
+  sound and keeps the number.
+- The shutdown follows the unsmoothed, load-corrected voltage, two readings
+  in a row, instead of the 5-minute average. On 2026-11-30 the average reacted
+  2–3 minutes late under heavy load, with the cell at 3.03 V.
+- Protocol 2 between script and app: the script sends numbers and codes
+  (`pct`, `mv`, `cable`, `reason`), the app writes the texts.
+- Console messages (`akkuanzeige.out`, `start.sh`, `stop.sh`, `--once`) are
+  in English.
+- Module name and description in English, author `philpav`.
+
+### Compatibility
+- App v6 still shows messages from module v5. App v5 with module v6 shows
+  the number but no text: update both.
+
 ## [5] - 2026-11-29
 
 ### Added

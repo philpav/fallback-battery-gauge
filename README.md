@@ -1,14 +1,17 @@
 # Fallback Battery Gauge
 
+[中文说明](README.zh-CN.md) · [Kurzfassung (Deutsch)](#kurzfassung-deutsch)
+
 A KernelSU module (tested with BakaSU) and a small companion app that
 estimate the battery charge level when the phone **cannot read the battery's
 fuel gauge**. This typically happens after fitting an aftermarket battery. The
-estimate appears as a number in the status bar, and the module shuts the
-phone down cleanly when the battery is empty.
+estimate appears as a number in the status bar. The module shuts the phone
+down cleanly when the battery is empty and can optionally stop charging at a
+limit.
 
-Module ID on the device: `akkuanzeige`. App: „Akkuanzeige“
-(`io.github.philpav.fallbackbatterygauge`). The user-facing texts are in
-German.
+Module ID on the device: `akkuanzeige`. App: `io.github.philpav.fallbackbatterygauge`,
+shown as „Fallback Battery Gauge“, „Akkuanzeige“ (German) or „电量估算“
+(Chinese). The texts are available in English, German and Simplified Chinese.
 
 ## Why
 
@@ -17,7 +20,9 @@ fixed fallback values: 60 %, 4200 mV, 100 mA. As a result:
 
 - you never know whether you need to charge;
 - Android never shuts down at 0 %. The phone runs until the hardware cuts out
-  at about 2.8 V, which is a hard power loss and a deep discharge every time.
+  at about 2.8 V, which is a hard power loss and a deep discharge every time;
+- Android's own charge limits do not work, because they rely on the fixed
+  60 %.
 
 The real cell voltage and current are still readable from the PMIC. This
 module turns them into a usable estimate.
@@ -27,29 +32,72 @@ module turns them into a usable estimate.
 - **Estimate**: every minute, from the real cell voltage and current (see
   [How the estimate works](#how-the-estimate-works)).
 - **Status bar and notification**:
-  - The companion app draws the estimate as the status bar icon (`70`; `?`
-    for a failed reading).
-  - Its silent, ongoing notification is updated every minute. The first line
-    is `Akku ca. 70 % · kein Laden nötig`. The second line has the voltage,
-    the cable state (`lädt`, `Kabel steckt, lädt NICHT` or `kein Kabel`) and
-    the time of the reading.
+  - The app draws the estimate as the status bar icon (`70`; `?` for a failed
+    reading).
+  - Its ongoing notification is updated every minute, for example
+    `Battery approx. 70% · no need to charge` and
+    `3.98 V · not plugged in · 18:26`.
   - If the script stops sending, the notification disappears after
     90 minutes instead of showing a frozen number.
-- **Warnings** (with sound and vibration, `!` in the status bar): once below
-  20 %, then every 10 minutes below 10 %. A warning disappears after
-  15 minutes unless it is repeated.
-- **Clean shutdown**:
-  - Triggers when the smoothed voltage is at or below 3.40 V and the phone is
-    not charging.
+- **Warnings** (with sound and vibration): once below 20 %, then every
+  10 minutes below 10 %. A warning briefly takes over the same notification,
+  so the number stays in the status bar.
+- **Clean shutdown** (on by default, at 3.40 V):
+  - Triggers when the load-corrected voltage is at or below the shutdown
+    voltage in two readings in a row and the phone is not charging.
   - First a warning, one minute later `svc power shutdown`.
   - Plugging in a charger that actually charges cancels it.
+- **Charge limit** (off by default): stops charging at about 80, 85, 90 or
+  95 % and resumes 100 mV below. See [Settings](#settings).
 - **Log**: one CSV line per reading in `/data/local/tmp/akkuanzeige/log.csv`.
 - **Self-retirement**: when Android reports real battery readings again (for
   example after a readable battery is fitted), the module removes its
-  notifications and exits.
+  notification and exits.
 
-It never writes to Android's battery values or to the charger. The status bar
-keeps showing Android's (wrong) value.
+It never writes to Android's battery values. It changes the charger only when
+you turn on the charge limit. The status bar keeps showing Android's (wrong)
+battery icon next to the number.
+
+## Settings
+
+Tap the app icon to open the settings:
+
+| Setting | Default | Choices |
+|---|---|---|
+| Charge limit | off | stop charging at ≈80 % (4.18 V), ≈85 % (4.24 V), ≈90 % (4.30 V) or ≈95 % (4.385 V) |
+| Shut down when empty | on | at 3.30, 3.35, 3.40, 3.45 or 3.50 V |
+| Change language | phone language | opens Android's language page for the app |
+
+The app saves the settings in its device-protected storage
+(`/data/user_de/0/io.github.philpav.fallbackbatterygauge/files/settings.conf`),
+so the script can read them before the first unlock. The script reads them
+every minute; a missing or invalid value counts as the default.
+
+**Charge limit.** When the load-corrected voltage reaches the limit while a
+cable is connected, the script writes `0` to
+`/sys/class/qcom-battery/charging_enabled`. The battery stops charging, and the
+phone keeps running from USB. At 100 mV below the limit it writes `1` again.
+The notification then says `charge limit reached, not charging`.
+
+Charging is always enabled again:
+- when the cable is unplugged;
+- below 3.70 V;
+- after a failed reading;
+- when the limit is turned off;
+- when the display starts or stops (`stop.sh`, also on uninstall);
+- at boot.
+
+If the script dies while charging is paused, a small watchdog (`guard.sh`)
+enables charging again after 180 seconds without a sign of life. Only if both
+are killed at the same time does charging stay paused until the next boot.
+
+Leave the ROM's own charging control (LineageOS „Charging control“) and
+other charging tools such as ACC turned off: they rely on Android's fixed 60 %
+or would fight over the switch.
+
+**Turning the shutdown off** asks first. Without it the phone runs until the
+hardware cuts out at about 2.8 V. Instead of shutting down, the module then
+warns `Battery empty: charge now` once and every 10 minutes after.
 
 ## How the estimate works
 
@@ -65,14 +113,16 @@ of the pack's chip. With root, these readings are plain files under
 
 ```
 PMIC ──(sysfs, root)──▶ akkuanzeige.sh ──(am broadcast)──▶ app ──▶ status bar icon + notification
-                        every 60 s
+                        every 60 s   ▲
+                        │            └── settings.conf (written by the app)
                         ├─ warnings (vibration)
-                        └─ clean shutdown at 3.40 V
+                        ├─ clean shutdown
+                        └─ charge limit (charging_enabled) + guard.sh
 ```
 
-The app only displays the result. All measuring and computing happens in the
-shell script (`module/files/akkuanzeige.sh`, logic in `akku_lib.sh`). Every
-60 seconds it:
+The app only displays the result and edits the settings. All measuring and
+computing happens in the shell script (`module/files/akkuanzeige.sh`, logic in
+`akku_lib.sh`). Every 60 seconds it:
 
 1. **Reads** the cell voltage (`in_voltage_pm8550b_vbat_sns_qbg_input`), the
    battery current (`in_current_pm8550b_ichg_fb_input`) and the charger input
@@ -88,7 +138,8 @@ shell script (`module/files/akkuanzeige.sh`, logic in `akku_lib.sh`). Every
    phone counts as charging only when a cable is connected, Android reports
    `Charging` and more than 100 mA flow in.
 3. **Smooths** by averaging the last 5 corrected values, so the number does
-   not jump with every load change.
+   not jump with every load change. The shutdown and the charge limit use the
+   unsmoothed value: under heavy load the average reacted 2–3 minutes too late.
 4. **Looks up** the percentage in a voltage table (`AKKU_TABLE`) and
    interpolates linearly between its points. The table comes from a full
    discharge of the actual cell: from full to 3.40 V it delivered 4556 mAh.
@@ -99,13 +150,17 @@ shell script (`module/files/akkuanzeige.sh`, logic in `akku_lib.sh`). Every
    | Estimate | 100 %  | 80 %   | 60 %   | 40 %   | 20 %   | 0 %    |
 
 5. **Rounds** to 5 %, writes a line to `log.csv` and sends the result to the
-   app, which draws the number as the status bar icon:
+   app. The script sends only numbers and codes; the app writes the text in
+   its language:
 
    ```sh
    am broadcast -f 0x20 -n io.github.philpav.fallbackbatterygauge/.UpdateReceiver \
      -a io.github.philpav.fallbackbatterygauge.UPDATE \
-     --es kind status --ei pct 70 --es title "Akku ca. 70 % · …" --es text "3,98 V · …"
+     --es kind status --ei pct 70 --ei mv 3980 --es cable none   # cable: none|charging|idle|limit
    ```
+
+   Warnings use `--es kind warn --es reason low|empty|empty_noshutdown`, and
+   `--es kind cancel` removes the notification.
 
 ### Accuracy
 
@@ -121,20 +176,38 @@ estimate only looks at the voltage, so expect about ±5–10 %.
 - The table was measured on one cell at about 28–30 °C. An older or different
   cell follows a different curve.
 
+## Supported devices
+
+The module needs a Qualcomm PM8550B PMIC (Snapdragon 8 Gen 2) with these IIO
+channels. Check as root:
+
+```sh
+ls /sys/bus/iio/devices/iio:device0/ | grep pm8550b
+```
+
+You need `in_voltage_pm8550b_vbat_sns_qbg_input`,
+`in_current_pm8550b_ichg_fb_input` and `in_current_pm8550b_iin_fb_input`.
+Without them the installation stops with „Unsupported device“.
+
+- **Tested:** Motorola Edge+ 2023 (XT2301-1, `rtwo`) on EvolutionX
+  (Android 17), with an aftermarket „PC51“ battery.
+- **Probably works, untested:** the same phone sold as Edge 40 Pro or
+  moto X40 (Chinese model, 4600 mAh battery). The percentages then come from a
+  different cell and are only approximate.
+- **Charge limit:** uses `/sys/class/qcom-battery/charging_enabled`, tested on
+  the Edge+ 2023 only. Without that switch the setting has no effect, and
+  `akkuanzeige.out` says `charge limit not supported on this device`.
+- Other phones need other channel names and, above all, their own voltage
+  table (see [Adapting to another cell](#adapting-to-another-cell)).
+
 ## Requirements
 
 - Root with a KernelSU-compatible manager (developed on BakaSU).
-- The companion app „Akkuanzeige“ (`fallback-battery-gauge-app-v<N>.apk` in
-  each release), with permission to post notifications. Without it the
-  module still vibrates for warnings and still shuts down; it just shows
-  nothing. Termux is not needed any more (it was until v4).
-- A Qualcomm PMIC with these IIO channels:
-  `/sys/bus/iio/devices/iio:device0/in_voltage_pm8550b_vbat_sns_qbg_input`,
-  `in_current_pm8550b_ichg_fb_input` and `in_current_pm8550b_iin_fb_input`.
-
-Developed and tested on a Motorola Edge+ 2023 (`rtwo`, SM8550 / PM8550B)
-running EvolutionX (Android 17). Other devices need other channel names and,
-above all, their own voltage table.
+- The companion app (`fallback-battery-gauge-app-v<N>.apk` in each release),
+  with permission to post notifications. Without it the module still vibrates
+  for warnings and still shuts down; it just shows nothing. Termux is not
+  needed any more (it was until v4).
+- A supported device (see above).
 
 ## Install
 
@@ -147,6 +220,11 @@ above all, their own voltage table.
      grants the permission.
    - Without an APK argument, it takes the APK from the branch's latest
      successful CI run.
+3. Optional: tap the app icon to set the charge limit, the shutdown voltage
+   or the language.
+
+The root manager reports new module versions by itself (`updateJson`). Always
+update the module and the app together.
 
 The app receives updates only from root (signature-level permission). Its
 receiver is direct-boot aware, so updates can arrive before the first
@@ -156,9 +234,20 @@ Release APKs are signed with the certificate whose SHA-256 fingerprint is
 `20:D9:A5:E0:BE:4C:33:A0:16:08:39:ED:54:DC:40:34:E3:13:72:0D:FD:67:BB:A4:5A:96:38:CC:C3:89:A5:29`.
 Updates install over an older version only with the same key.
 
-Uninstall the module in the root manager (`uninstall.sh` stops the display)
-and the app like any app. The log stays in `/data/local/tmp/akkuanzeige/`
-until you delete it.
+Uninstall the module in the root manager (`uninstall.sh` stops the display
+and enables charging) and the app like any app. The log stays in
+`/data/local/tmp/akkuanzeige/` until you delete it.
+
+## Language
+
+The app follows the phone language: English, German and Simplified Chinese,
+English for any other language. To choose a different one, tap the app icon,
+then „Change language“. This opens Android's language page for the app. The
+app's name (in the app list and the notification header) always follows the
+phone language.
+
+The Chinese texts were translated by Claude and have not been reviewed by a
+native speaker yet. Corrections are welcome.
 
 ## FAQ
 
@@ -185,22 +274,43 @@ testing was 57 minutes. If nothing arrives for 90 minutes, the notification
 disappears rather than showing a stale number.
 
 **Does it work before the first unlock after a reboot?**
-Yes. The module starts the display about 20 seconds after boot completes,
-and the app's receiver is direct-boot aware.
+Yes. The module starts the display about 20 seconds after boot completes, the
+app's receiver is direct-boot aware, and the settings live in
+device-protected storage.
 
 **Can it shut the phone down while charging?**
-No. It shuts down only when the smoothed voltage is at or below 3.40 V and
-the phone is not charging. Plugging in a charger within the minute after the
-warning cancels the shutdown, as long as more than 100 mA actually flow in.
+No. It shuts down only when the load-corrected voltage is at or below the
+shutdown voltage in two readings in a row and the phone is not charging.
+Plugging in a charger within the minute after the warning cancels the
+shutdown, as long as more than 100 mA actually flow in.
 
 **Why shut down at 3.40 V?**
-Below 3.40 V only about 2 % (around 10 minutes) are left. Without the
-shutdown the phone runs until the hardware cuts out at about 2.8 V, which is
-a hard power loss and a deep discharge every time.
+Below 3.40 V only about 2 % (around 10 minutes of normal use, less under heavy
+load) are left. Without the shutdown the phone runs until the hardware cuts
+out at about 2.8 V, which is a hard power loss and a deep discharge every
+time. You can choose 3.30–3.50 V in the settings.
+
+**Can I turn the shutdown off?**
+Yes, in the settings, after a confirmation. The module then only warns. Keep
+it on unless you have a reason.
+
+**Does the module protect the battery from overcharging?**
+The phone's charger chip limits the voltage by itself; on the Edge+ 2023 it
+charges to 4.48 V, the profile for high-voltage cells. Whether an aftermarket
+cell is rated for that is unknown. The optional charge limit stops earlier,
+which also puts less stress on the cell.
+
+**What if the display dies while the charge limit has paused charging?**
+The watchdog `guard.sh` enables charging again after 180 seconds. Every boot
+also starts with charging enabled.
+
+**How do I change the language?**
+Tap the app icon, then „Change language“ (see [Language](#language)).
 
 **Do I need the app?**
-For the display, yes. Without it the module still vibrates for warnings and
-still shuts down, but shows nothing.
+For the display and the settings, yes. Without it the module still vibrates
+for warnings and still shuts down at 3.40 V, but shows nothing, and the
+charge limit stays off.
 
 **Can another app send fake numbers?**
 No. The app's receiver requires a signature-level permission. Root passes
@@ -209,12 +319,11 @@ every permission check; other apps and the ADB shell (UID 2000) do not.
 **What happens when a battery the phone can read is fitted?**
 Once Android reports the same voltage as the PMIC (within 100 mV, and not the
 fixed 4200 mV) for three readings in a row, the module removes its
-notifications and exits. It starts again at every boot and retires again
-within a few minutes, so uninstall it then.
+notification, enables charging and exits. It starts again at every boot and
+retires again within a few minutes, so uninstall it then.
 
 **Does it work on other phones?**
-Only with the same IIO channels and a voltage table measured on that cell.
-See [Adapting to another cell](#adapting-to-another-cell).
+See [Supported devices](#supported-devices).
 
 ## Troubleshooting
 
@@ -223,34 +332,38 @@ All files of the display are in `/data/local/tmp/akkuanzeige/`.
 
 ```sh
 cd /data/local/tmp/akkuanzeige
-cat akkuanzeige.out service.out   # start messages and errors
+cat akkuanzeige.out service.out   # start messages, charge limit changes, errors
 tail -3 log.csv                   # the last readings, one per minute
-sh akkuanzeige.sh --once          # take one reading and print it instead of sending it
+sh akkuanzeige.sh --once          # one reading, e.g. "approx. 70 % · 3.98 V · none"
 sh stop.sh; sh start.sh           # restart the display
+cat /data/user_de/0/io.github.philpav.fallbackbatterygauge/files/settings.conf
+cat /sys/class/qcom-battery/charging_enabled   # 1 = charging allowed
 ```
 
 **No number in the status bar**
 - The last line of `log.csv` is older than a few minutes: the script is not
   running. Restart it. If the start fails, `start.sh` prints the error.
-- `akkuanzeige.out` says `App io.github.philpav.fallbackbatterygauge fehlt`:
+- `akkuanzeige.out` says `app io.github.philpav.fallbackbatterygauge missing`:
   the app is not installed.
-- Notifications of „Akkuanzeige“ are blocked: allow them in the app's
-  settings, or run
+- Notifications of the app are blocked: allow them in the app's settings, or
+  run
   `pm grant io.github.philpav.fallbackbatterygauge android.permission.POST_NOTIFICATIONS`.
-  Android can revoke permissions of apps that are never opened;
+  Android can revoke permissions of apps that are rarely opened;
   `appops set io.github.philpav.fallbackbatterygauge AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore`
   prevents that. `scripts/install-app.sh` does both.
-- The notification is there, but the icon is not: the channel „Akkustand“ was
-  set to silent. Android hides the icons of silent notifications when "Hide
-  silent notifications in status bar" is on. Set the channel back to
-  "Default" (app settings → Notifications → Akkustand).
+- The notification is there, but the icon is not: the channel „Battery level“
+  („Akkustand“, „电量“) was set to silent. Android hides the icons of silent
+  notifications when "Hide silent notifications in status bar" is on. Set the
+  channel back to "Default".
+- Up to v5 the number disappeared whenever a warning was shown, because
+  Android grouped the two notifications. Since v6 there is only one.
 - With many notification icons, Android may collapse them into a dot.
 
 **The icon shows `?`**
 A reading failed: a channel could not be read or gave an impossible value.
 Check that the channels exist and are readable as root, for example
 `cat /sys/bus/iio/devices/iio:device0/in_voltage_pm8550b_vbat_sns_qbg_input`.
-On other devices the channel names differ (see [Requirements](#requirements)).
+See [Supported devices](#supported-devices).
 
 **The number seems wrong**
 - Compare the voltage in the second line with the table in
@@ -261,27 +374,41 @@ On other devices the channel names differ (see [Requirements](#requirements)).
 - If it is off all the time, measure a table for your cell (see
   [Adapting to another cell](#adapting-to-another-cell)).
 
-**`Kabel steckt, lädt NICHT` (cable connected, not charging)**
+**`plugged in, NOT charging`**
 A cable is detected, but less than 100 mA flow in. With an unreadable
 battery the charger can stop and start by itself; on the Edge+ 2023 it
 reports "Over voltage" while it stops. The `iin_ma` column of `log.csv` shows
 the input current over time.
 
+**`charge limit reached, not charging`, or charging does not resume**
+The charge limit has paused charging, which is expected at the limit.
+`akkuanzeige.out` lists every pause and resume. If charging stays paused
+although it should not:
+- `cat /sys/class/qcom-battery/charging_enabled` shows `0`;
+- turn the charge limit off in the settings, unplug the cable, or run
+  `sh stop.sh`. Each of these writes `1`;
+- `guard: charging re-enabled (display not running)` in `akkuanzeige.out`
+  means the watchdog had to step in.
+
 **The phone switched off unexpectedly**
 After restarting, look at the last lines of `log.csv`.
-- `avg_mv` reached 3400 or less: the module shut the phone down, after a
-  warning one minute earlier.
-- The log ends above 3400 mV: something else switched the phone off, or the
+- `ocv_mv` was at or below the shutdown voltage in the last two lines: the
+  module shut the phone down, after a warning one minute earlier.
+- The log ends above it: something else switched the phone off, or the
   hardware cut out before the next reading (see [Limitations](#limitations)).
 
 **The display stopped by itself**
-If `akkuanzeige.out` ends with `Akku wieder lesbar – Anzeige beendet`, Android
-reported real readings (see the FAQ). If the battery is still unreadable,
-restart the display.
+If `akkuanzeige.out` ends with `battery readable again: display stopped`,
+Android reported real readings (see the FAQ). If the battery is still
+unreadable, restart the display.
 
 **Nothing happens after installing the module**
 The module starts the display about 20 seconds after boot, so reboot first.
 `service.out` then shows the result of the start.
+
+**The installation stops with „Unsupported device“**
+Your phone lacks one of the PMIC channels (see
+[Supported devices](#supported-devices)).
 
 **App update fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`**
 The installed app was signed with a different key, for example a debug
@@ -291,10 +418,10 @@ is listed under [Install](#install).
 ## Adapting to another cell
 
 The voltage table (`AKKU_TABLE`), the internal resistance (`R_MOHM`) and the
-shutdown voltage (`SHUTDOWN_MV`) are set at the top of
-`module/files/akku_lib.sh`. The table in v4 comes from one full discharge at
-about 28–30 °C with mixed use: charge to full, unplug, run until the phone
-cuts out, then count the charge in `log.csv`. For the expected accuracy, see
+default shutdown voltage (`SHUTDOWN_MV`) are set at the top of
+`module/files/akku_lib.sh`. The table comes from one full discharge at about
+28–30 °C with mixed use: charge to full, unplug, run until the phone cuts
+out, then count the charge in `log.csv`. For the expected accuracy, see
 [Accuracy](#accuracy).
 
 ## Layout
@@ -302,43 +429,55 @@ cuts out, then count the charge in `log.csv`. For the expected accuracy, see
 ```
 module/            contents of the installable zip
   module.prop
-  service.sh       copies the scripts to /data/local/tmp/akkuanzeige at boot and starts the display
+  customize.sh     install check: aborts on devices without the PMIC channels
+  service.sh       copies the scripts to /data/local/tmp/akkuanzeige at boot, enables charging, starts the display
   uninstall.sh
   files/
     akku_lib.sh    the logic (integer only), unit-tested
-    akkuanzeige.sh measure → estimate → notify loop (60 s)
+    akkuanzeige.sh measure → estimate → charge limit → notify → shutdown loop (60 s)
+    guard.sh       watchdog: enables charging if the display dies while it is paused
     start.sh / stop.sh
-android/           the companion app (Kotlin, no UI, no internet)
-  app/src/main/…   UpdateReceiver (root-only), Notifier (number icon), Update (display model)
-  app/src/test/…   unit tests of the display model, run in CI
+android/           the companion app (Kotlin, no AndroidX, no internet)
+  app/src/main/…   UpdateReceiver (root-only), Notifier (number icon), Update (display model),
+                   SettingsActivity + Settings (settings.conf), texts in values/, values-de/, values-zh-rCN/
+  app/src/test/…   unit tests (display model, settings, translations), run in CI
+update.json        version info for the root manager's update check
 tests/
   akku_test.sh        unit tests, run on the device and in CI
-  app_test.sh         the app on the phone: delivery, root-only, icon, umlauts
-  akkuanzeige_test.sh integration tests with fake sysfs, device only
+  guard_test.sh       watchdog tests, device and CI
+  check_customize.sh  install check, CI
+  check_meta.sh       module.prop and update.json, CI
+  app_test.sh         the app on the phone: languages, one notification, root-only, settings screen
+  akkuanzeige_test.sh integration tests with fake sysfs (incl. charge limit), device only
   check_*.sh          stop and boot checks, device only
 scripts/
-  build.sh            reproducible module zip into dist/
-  device-test.sh      runs all tests on the phone via adb
-  install-device.sh   builds and installs the module via ksud, then the app
-  install-app.sh      installs the app (APK from CI) and grants notifications
+  build.sh               reproducible module zip into dist/
+  device-test.sh         runs all tests on the phone via adb
+  install-device.sh      builds and installs the module via ksud, then the app
+  install-app.sh         installs the app (APK from CI) and grants notifications
+  check-personal-data.sh pre-publication check of commits, tags and releases
 ```
 
 ## Tests
 
 ```sh
-AKKU_DIR=module/files sh tests/akku_test.sh   # unit tests, any POSIX shell with `local`
-sh scripts/device-test.sh                     # full suite on a rooted phone (adb)
+AKKU_DIR=module/files sh tests/akku_test.sh     # unit tests, any POSIX shell with `local`
+AKKU_DIR=module/files sh tests/guard_test.sh    # watchdog (Linux/Android; also runs on macOS)
+sh tests/check_customize.sh && sh tests/check_meta.sh
+sh scripts/device-test.sh                       # full suite on a rooted phone (adb)
 ```
 
 `device-test.sh` pushes the scripts into the live directory, stops and
-restarts the display, and briefly posts test notifications. The integration
-tests replace `svc`, `cmd`, `am` and `pm` with fakes, so they never shut the
-phone down. The app must be installed (`sh scripts/install-app.sh`).
+restarts the display, briefly posts test notifications (with sound) and opens
+the settings screen, so keep the phone unlocked. The integration tests
+replace `svc`, `cmd`, `am` and `pm` with fakes and use a fake charging
+switch, so they never shut the phone down or stop real charging. The app must
+be installed (`sh scripts/install-app.sh`).
 
 CI runs:
 - ShellCheck;
-- the unit tests under mksh (Android's `/system/bin/sh`), busybox ash, dash
-  and bash;
+- the unit, watchdog, install and metadata tests under mksh (Android's
+  `/system/bin/sh`), busybox ash, dash and bash;
 - the app's unit tests and a signed release build (APK as artifact
   `app-apk`).
 
@@ -353,21 +492,39 @@ Module and app share one version: the app reads it from
 - The script does not hold a wakelock. In deep sleep, readings and therefore
   the shutdown can come late. Idle drain is low, so this mostly matters
   little.
-- Wireless charging is treated as "no cable".
+- Wireless charging is treated as "no cable"; the charge limit does not act on
+  it.
 - This is a stopgap until a battery the phone can read is fitted.
+
+## Disclaimer
+
+Use at your own risk; the software comes without any warranty (see
+[LICENSE](LICENSE)). The module shuts the phone down and can stop charging.
+Charging an aftermarket cell to 4.48 V has not been assessed. It was
+developed for one phone and one battery. Issues are welcome, but support is
+not promised.
 
 ## Kurzfassung (Deutsch)
 
 Das Modul schätzt den Akkustand aus der echten Akkuspannung, wenn das Handy
-den Ladestand eines Nachbau-Akkus nicht lesen kann. Die kleine App
-„Akkuanzeige“ zeigt die Schätzung als Zahl in der Statusleiste und als stille
-Benachrichtigung. Unter 20 % warnt das Modul, bei 3,40 V fährt es das Handy
-sauber herunter. Ohne Modul läuft das Handy bis etwa 2,8 V und geht dann hart
-aus. Termux wird seit v5 nicht mehr gebraucht.
+den Ladestand eines Nachbau-Akkus nicht lesen kann. Die App „Akkuanzeige“
+zeigt die Schätzung als Zahl in der Statusleiste und als Benachrichtigung.
+Unter 20 % warnt das Modul, bei 3,40 V fährt es das Handy sauber herunter.
+Ohne Modul läuft das Handy bis etwa 2,8 V und geht dann hart aus.
 
-Wie die Schätzung entsteht, die häufigen Fragen und die Fehlersuche stehen
-oben in den englischen Abschnitten „How the estimate works“, „FAQ“ und
-„Troubleshooting“.
+Ein Tipp auf das App-Symbol öffnet die Einstellungen:
+- **Ladegrenze:** Standard aus. Sie hält das Laden bei etwa 80–95 % an und
+  lädt 100 mV darunter weiter.
+- **Herunterfahren:** Standard an. Einstellbar von 3,30 bis 3,50 V,
+  abschaltbar nach einer Rückfrage.
+- **Sprache:** Deutsch, Englisch oder vereinfachtes Chinesisch. Ohne eigene
+  Wahl folgt die App der Handysprache.
+
+Stirbt die Anzeige, während das Laden angehalten ist, gibt ein Wächter es nach
+spätestens drei Minuten wieder frei.
+
+Getestet ist alles nur auf dem Motorola Edge+ 2023 (`rtwo`). Die Nutzung
+erfolgt auf eigene Gefahr.
 
 ## License
 
