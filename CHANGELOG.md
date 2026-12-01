@@ -4,6 +4,26 @@ All notable changes to this module are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions are the module's `versionCode`.
 
+## [7] - 2026-12-01
+
+### Added
+- Charging check: if a cable is connected but less than 50 mA flow in for
+  five readings in a row (and the charge limit has not paused charging), the
+  module warns „Charging not working: re-plug the cable“ (en/de/zh-CN) and
+  repeats every 30 readings. Found on 2026-12-01: 72 minutes at a wall charger
+  with Android reporting "Charging" but no current; re-plugging fixed it.
+- `charging.log`: one diagnostic line per case (charger type, USB voltage,
+  input current limit, moisture detection, health, status, switch) and an end
+  line; it is only appended to and survives restarts.
+
+### Changed
+- README: the charging switch description is more precise; the Chinese
+  README mentions the wireless-charging limitation.
+
+### Compatibility
+- App v6 shows the new warning as „almost empty“: update the module and the
+  app together.
+
 ## [6] - 2026-11-30
 
 ### Added

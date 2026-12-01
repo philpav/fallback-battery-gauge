@@ -42,6 +42,11 @@ module turns them into a usable estimate.
 - **Warnings** (with sound and vibration): once below 20 %, then every
   10 minutes below 10 %. A warning briefly takes over the same notification,
   so the number stays in the status bar.
+- **Charging check** (since v7): if a cable is connected but no current flows
+  in for 5 readings in a row (about 5 minutes), it warns
+  `Charging not working: re-plug the cable` and repeats every 30 minutes. Each
+  case is written to `charging.log` with diagnostic values (charger type, USB
+  voltage, input current limit, moisture detection, battery health).
 - **Clean shutdown** (on by default, at 3.40 V):
   - Triggers when the load-corrected voltage is at or below the shutdown
     voltage in two readings in a row and the phone is not charging.
@@ -54,9 +59,10 @@ module turns them into a usable estimate.
   example after a readable battery is fitted), the module removes its
   notification and exits.
 
-It never writes to Android's battery values. It changes the charger only when
-you turn on the charge limit. The status bar keeps showing Android's (wrong)
-battery icon next to the number.
+It never writes to Android's battery values. The charging switch is only
+turned off by the charge limit; at start, stop and boot the module always
+switches it back on. The status bar keeps showing Android's (wrong) battery
+icon next to the number.
 
 ## Settings
 
@@ -338,6 +344,7 @@ All files of the display are in `/data/local/tmp/akkuanzeige/`.
 cd /data/local/tmp/akkuanzeige
 cat akkuanzeige.out service.out   # start messages, charge limit changes, errors
 cat guard.log                     # what the charge-limit watchdog did
+cat charging.log                  # cases of "cable connected, no current" with diagnostics
 tail -3 log.csv                   # the last readings, one per minute
 sh akkuanzeige.sh --once          # one reading, e.g. "approx. 70 % · 3.98 V · none"
 sh stop.sh; sh start.sh           # restart the display
@@ -384,6 +391,15 @@ A cable is detected, but less than 100 mA flow in. With an unreadable
 battery the charger can stop and start by itself; on the Edge+ 2023 it
 reports "Over voltage" while it stops. The `iin_ma` column of `log.csv` shows
 the input current over time.
+
+**`Charging not working: re-plug the cable`**
+A cable is detected and Android may even say "Charging", but for about
+5 minutes no current has flowed in. On the Edge+ 2023 this happened once for
+72 minutes at a wall charger; unplugging and re-plugging fixed it at once.
+Re-plug the cable, try another cable or charger, and check that the USB port
+is dry (Motorola blocks charging when it detects moisture). `charging.log`
+records the charger type, USB voltage, moisture status and health of each
+case, which helps to find the cause.
 
 **`charge limit reached, not charging`, or charging does not resume**
 The charge limit has paused charging, which is expected at the limit.

@@ -1,7 +1,7 @@
 id=akkuanzeige
 name=Fallback Battery Gauge
-version=6
-versionCode=6
+version=7
+versionCode=7
 author=philpav
 description=Estimates the battery level from the real cell voltage (PMIC) when the phone cannot read an aftermarket battery's fuel gauge. Shows it in the status bar (companion app in the release), shuts down cleanly when empty and can limit charging.
 updateJson=https://raw.githubusercontent.com/philpav/fallback-battery-gauge/main/update.json
