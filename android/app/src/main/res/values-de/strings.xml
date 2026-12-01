@@ -22,6 +22,8 @@
     <string name="warn_empty_text">Zum Abbrechen Ladegerät anstecken · %1$s · %2$s</string>
     <string name="warn_empty_noshutdown_title">Akku leer: bitte jetzt laden</string>
     <string name="warn_empty_noshutdown_text">Automatisches Herunterfahren ist aus · %1$s · %2$s</string>
+    <string name="warn_no_input_title">Laden funktioniert nicht: Kabel neu anstecken</string>
+    <string name="warn_no_input_text">Kabel erkannt, aber es fließt kein Strom · %1$s · %2$s</string>
     <string name="settings_charge_limit">Ladegrenze</string>
     <string name="settings_charge_limit_at">Laden anhalten bei</string>
     <string name="settings_shutdown">Bei leerem Akku herunterfahren</string>

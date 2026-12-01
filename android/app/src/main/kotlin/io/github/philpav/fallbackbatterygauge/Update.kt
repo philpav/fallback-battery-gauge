@@ -4,7 +4,7 @@ package io.github.philpav.fallbackbatterygauge
 enum class Cable { NONE, CHARGING, IDLE, LIMIT }
 
 /** Why the script warns. */
-enum class Reason { LOW, EMPTY, EMPTY_NOSHUTDOWN }
+enum class Reason { LOW, EMPTY, EMPTY_NOSHUTDOWN, NO_INPUT }
 
 /** Short advice shown in the status title. */
 enum class Verdict { NO_NEED, SOON, NOW }
@@ -49,6 +49,7 @@ private fun parseCable(cable: String?): Cable = when (cable) {
 private fun parseReason(reason: String?): Reason = when (reason) {
     "empty" -> Reason.EMPTY
     "empty_noshutdown" -> Reason.EMPTY_NOSHUTDOWN
+    "no_input" -> Reason.NO_INPUT
     else -> Reason.LOW
 }
 

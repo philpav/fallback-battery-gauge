@@ -120,6 +120,11 @@ object Notifier {
                     ctx.getString(R.string.warn_empty_noshutdown_title),
                     ctx.getString(R.string.warn_empty_noshutdown_text, volt(u.mv), time),
                 )
+                Reason.NO_INPUT -> Triple(
+                    WARN_CHANNEL,
+                    ctx.getString(R.string.warn_no_input_title),
+                    ctx.getString(R.string.warn_no_input_text, volt(u.mv), time),
+                )
             }
             is Update.Legacy -> Triple(if (u.warn) WARN_CHANNEL else STATUS_CHANNEL, u.title, u.text)
             Update.Cancel -> error("cancel has no content")

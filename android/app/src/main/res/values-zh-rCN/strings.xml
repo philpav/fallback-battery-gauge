@@ -23,6 +23,8 @@
     <string name="warn_empty_text">连接充电器可取消 · %1$s · %2$s</string>
     <string name="warn_empty_noshutdown_title">电量耗尽：请立即充电</string>
     <string name="warn_empty_noshutdown_text">自动关机已关闭 · %1$s · %2$s</string>
+    <string name="warn_no_input_title">未在充电：请重新插拔充电线</string>
+    <string name="warn_no_input_text">已检测到充电线，但没有电流 · %1$s · %2$s</string>
     <string name="settings_charge_limit">充电上限</string>
     <string name="settings_charge_limit_at">停止充电于</string>
     <string name="settings_shutdown">电量耗尽时关机</string>

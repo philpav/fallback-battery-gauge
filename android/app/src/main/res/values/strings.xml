@@ -23,6 +23,8 @@
     <string name="warn_empty_text">Plug in a charger to cancel · %1$s · %2$s</string>
     <string name="warn_empty_noshutdown_title">Battery empty: charge now</string>
     <string name="warn_empty_noshutdown_text">Automatic shutdown is off · %1$s · %2$s</string>
+    <string name="warn_no_input_title">Charging not working: re-plug the cable</string>
+    <string name="warn_no_input_text">Cable detected, but no current flows · %1$s · %2$s</string>
     <string name="settings_charge_limit">Charge limit</string>
     <string name="settings_charge_limit_at">Stop charging at</string>
     <string name="settings_shutdown">Shut down when empty</string>
