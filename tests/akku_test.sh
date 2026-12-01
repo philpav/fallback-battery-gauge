@@ -128,4 +128,13 @@ assert_eq 0 "$(cat "$CN")" "charge_set 0 Wert"
 charge_set "$CN.nicht/da" 1; assert_eq 1 $? "charge_set unmöglich"
 rm -f "$CN"
 
+# noinput_count (v7, Befund 01.12.: 72 min Kabel erkannt, kein Eingangsstrom): zählt Messungen ohne Eingang
+assert_eq 1 "$(noinput_count 0 1 -17 0)"  "noinput erste Messung"
+assert_eq 5 "$(noinput_count 4 1 -17 0)"  "noinput fünfte Messung"
+assert_eq 5 "$(noinput_count 4 1 49 0)"   "noinput 49 mA zählt"
+assert_eq 0 "$(noinput_count 4 1 50 0)"   "noinput 50 mA zählt nicht"
+assert_eq 0 "$(noinput_count 4 1 120 0)"  "noinput voll, Handy zieht 120 mA"
+assert_eq 0 "$(noinput_count 4 0 -17 0)"  "noinput kein Kabel"
+assert_eq 0 "$(noinput_count 4 1 -17 1)"  "noinput Ladegrenze hat angehalten"
+
 if [ $fail -eq 0 ]; then echo "PASS $pass"; exit 0; else echo "FAILED $fail, PASS $pass"; exit 1; fi

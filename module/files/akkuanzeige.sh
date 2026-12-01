@@ -22,6 +22,8 @@ PS="$SYS/class/power_supply"
 NODE="$SYS/class/qcom-battery/charging_enabled"
 # Einstellungen schreibt die App in ihren gerätegeschützten Speicher (lesbar vor dem ersten Entsperren)
 SETTINGS="${AKKU_SETTINGS:-/data/user_de/0/$APP_PKG/files/settings.conf}"
+# Diagnose bei "Kabel steckt, aber kein Ladestrom" (v7); wird nur angehängt, übersteht Neustarts
+CHLOG="${CHARGING_LOG:-$DIR/charging.log}"
 # Benachrichtigungen über die App „Akkuanzeige“: Zahl im Statusleisten-Symbol, Text, Warnungen.
 # Nur root darf ihr senden (Signatur-Berechtigung). Vibration und Herunterfahren hängen nicht von ihr ab.
 # Protokoll 2: nur Zahlen und Kennungen, die App macht daraus Texte in der eingestellten Sprache.
@@ -31,11 +33,19 @@ app() {     # <extras...> – blockiert höchstens 15 s
 notify() {  # <pct, -1 = Fehlmessung> <mv, -1 = Fehlmessung> <cable none|charging|idle|limit> – still, nicht wegwischbar
   app --es kind status --ei pct "$1" --ei mv "$2" --es cable "$3"
 }
-warn() {    # <reason low|empty|empty_noshutdown> <pct> <mv> – mit Ton (Kanal „Warnungen“) und Vibration
+warn() {    # <reason low|empty|empty_noshutdown|no_input> <pct> <mv> – mit Ton (Kanal „Warnungen“) und Vibration
   app --es kind warn --es reason "$1" --ei pct "$2" --ei mv "$3"
   cmd vibrator_manager synced oneshot 800 >/dev/null 2>&1
 }
 cancel() { app --es kind cancel; }
+val() { local v; v=$(rd "$1" | tr ' ' '_'); echo "${v:-?}"; }        # Wert oder "?"
+kilo() { local v; v=$(rd "$1"); if is_num "$v"; then echo $(( v / 1000 )); else echo "?"; fi; }
+charge_diag() {   # eine Zeile mit allem, was zur Ursache passen könnte (Ladetyp, Eingang, Feuchtigkeit, Zustand)
+  echo "usb_type=$(val "$PS/usb/type") real_type=$(val "$SYS/class/qcom-battery/usb_real_type")" \
+    "usb_mv=$(kilo "$PS/usb/voltage_now") icl_ma=$(kilo "$PS/usb/input_current_limit")" \
+    "moisture=$(val "$SYS/class/qcom-battery/moisture_detection_status") health=$(val "$PS/battery/health")" \
+    "status=$(val "$PS/battery/status") switch=$(val "$NODE")"
+}
 start_guard() { setsid sh "$DIR/guard.sh" "$NODE" "$PIDF" </dev/null >/dev/null 2>&1 & }
 rd() { cat "$1" 2>/dev/null; }
 
@@ -64,7 +74,7 @@ if [ $ONCE = 0 ]; then
   [ -n "$(pm path "$APP_PKG" 2>/dev/null)" ] || echo "app $APP_PKG missing: no notifications (vibration and shutdown still work)"
 fi
 
-HIST=""; RETIRE=0; WARNED20=0; N=0; LOWC=0; PAUSED=0; RFAIL=0; NOSUP=0
+HIST=""; RETIRE=0; WARNED20=0; N=0; LOWC=0; PAUSED=0; RFAIL=0; NOSUP=0; NIC=0
 while :; do
   N=$(( N + 1 ))
   measure
@@ -120,6 +130,21 @@ while :; do
   [ $OK = 1 ] && [ $PAUSED = 1 ] && [ $RFAIL = 0 ] && [ "$(rd "$NODE")" = 0 ] && CABLE=limit
 
   notify "$NPCT" "$NMV" "$CABLE"
+
+  # Kabel steckt, aber es fließt kein Strom (v7): ab 5 Messungen in Folge warnen, dann alle 30 erneut.
+  # Diagnose einmal je Vorfall in charging.log, beim Ende eine Abschlusszeile. Fehlmessung: Zähler bleibt.
+  if [ $OK = 1 ]; then
+    NPREV=$NIC
+    NIC=$(noinput_count $NIC "$ONLINE" "$IIN_MA" $PAUSED)
+    if [ $NIC -ge 5 ] && [ $(( (NIC - 5) % 30 )) = 0 ]; then
+      [ $NIC = 5 ] && echo "$(date '+%Y-%m-%d %H:%M:%S') no input: $(charge_diag) ocv=$OCV" >> "$CHLOG"
+      warn no_input "$PCT" "$AVG"
+    fi
+    if [ $NIC = 0 ] && [ $NPREV -ge 5 ]; then
+      if [ "$ONLINE" != 1 ]; then WHY="cable unplugged"; else WHY="current flows again"; fi
+      echo "$(date '+%Y-%m-%d %H:%M:%S') no input ended after $NPREV readings: $WHY" >> "$CHLOG"
+    fi
+  fi
 
   # Herunterfahren (Entladetest 29.11.: Android tut es mit diesem Akku nie, das Handy lief bis ~2,8 V).
   # Nach der ungeglätteten OCV (Befund 30.11.: der Durchschnitt kam unter Last zu spät):

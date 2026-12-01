@@ -123,3 +123,9 @@ heartbeat_age() { # <datei> -> Sekunden seit der letzten Änderung; 999999, wenn
   m=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null) || { echo 999999; return; }
   echo $(( $(date +%s) - m ))
 }
+
+noinput_count() { # <bisher> <kabel 0|1> <eingang mA> <angehalten 0|1> -> Messungen in Folge ohne Ladestrom
+  # v7, Befund 01.12.: Kabel erkannt, Android meldete "Charging", aber 72 min floss kein Strom. Hat die
+  # Ladegrenze angehalten, ist ein kleiner Eingang normal und zählt nicht.
+  if [ "$2" = 1 ] && [ "$3" -lt 50 ] && [ "$4" != 1 ]; then echo $(( $1 + 1 )); else echo 0; fi
+}

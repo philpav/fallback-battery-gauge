@@ -126,6 +126,33 @@ echo 1 > $NODE; sleep 5
 kill -9 "$(cat $DIR/pid.test)" 2>/dev/null; sleep 4
 [ "$(cat $NODE)" = 1 ] && ok || bad "c7: nach kill -9 bleibt das Laden angehalten"
 rm -f $DIR/pid.test; stopguards
+# q1) v7: Kabel erkannt, kein Eingangsstrom (Befund 01.12.) -> nach 5 Messungen genau eine Warnung no_input
+#     und genau eine Diagnosezeile in charging.log
+: > $AKKU_SETTINGS; CL=$DIR/charging.test.log; rm -f $CL
+mkfake 4000000 4200000 1 Charging -17000; mkfakebin
+CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 8 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
+[ "$(grep -c -- '--es reason no_input' $FB/calls)" = 1 ] && ok || bad "q1: nicht genau eine Warnung no_input [$(grep -c -- 'no_input' $FB/calls)]"
+[ "$(grep -c 'no input: usb_type=.*moisture=' $CL 2>/dev/null)" = 1 ] && ok || bad "q1: Diagnosezeile [$(cat $CL 2>/dev/null)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+# q2) nur 3 Messungen ohne Eingang, dann fließt Strom -> keine Warnung, keine Notiz
+rm -f $CL; mkfake 4000000 4200000 1 Charging -17000; mkfakebin
+CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
+sleep 2.5; echo 2000000 > "$F/bus/iio/devices/iio:device0/in_current_pm8550b_iin_fb_input"; sleep 5
+grep -q -- 'no_input' $FB/calls && bad "q2: Warnung trotz kurzem Einbruch" || ok
+[ -s $CL ] && bad "q2: Notiz trotz kurzem Einbruch [$(cat $CL)]" || ok
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test
+# q3) Ladegrenze hat angehalten (4,35 V, Grenze 4,30 V), Eingang bei 0 -> keine Warnung no_input
+printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS; rm -f $CL
+mkfake 4350000 4200000 1 Charging -17000; mkfakebin
+CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 8 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
+grep -q -- 'no_input' $FB/calls && bad "q3: Warnung während die Ladegrenze angehalten hat" || ok
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test; stopguards
+# q4) wie q1, danach Kabel ab -> Abschlusszeile "cable unplugged"
+: > $AKKU_SETTINGS; rm -f $CL; mkfake 4000000 4200000 1 Charging -17000; mkfakebin
+CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
+sleep 7; echo 0 > $F/class/power_supply/usb/online; sleep 3
+grep -q 'no input ended after [0-9]* readings: cable unplugged' $CL 2>/dev/null && ok || bad "q4: Abschlusszeile [$(cat $CL 2>/dev/null)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test $CL
 # c4) Ladegrenze aus, Schalter steht noch auf 0 (z. B. nach Absturz) -> Start gibt das Laden frei
 : > $AKKU_SETTINGS; mkfake 4000000 4200000; echo 0 > $NODE; mkfakebin
 PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
