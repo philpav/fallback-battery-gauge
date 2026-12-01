@@ -43,7 +43,8 @@ module turns them into a usable estimate.
   10 minutes below 10 %. A warning briefly takes over the same notification,
   so the number stays in the status bar.
 - **Charging check** (since v7): if a cable is connected but no current flows
-  in for 5 readings in a row (about 5 minutes), it warns
+  in for 5 readings in a row (about 5 minutes) while the battery is below about
+  80 % (4.20 V), it warns
   `Charging not working: re-plug the cable` and repeats every 30 minutes. Each
   case is written to `charging.log` with diagnostic values (charger type, USB
   voltage, input current limit, moisture detection, battery health).
@@ -400,6 +401,10 @@ Re-plug the cable, try another cable or charger, and check that the USB port
 is dry (Motorola blocks charging when it detects moisture). `charging.log`
 records the charger type, USB voltage, moisture status and health of each
 case, which helps to find the cause.
+
+Above about 80 % (4.20 V) there is no such warning: with this battery the
+charger often stops by itself there and reports "Over voltage" (see
+`plugged in, NOT charging`). That is expected and re-plugging does not help.
 
 **`charge limit reached, not charging`, or charging does not resume**
 The charge limit has paused charging, which is expected at the limit.

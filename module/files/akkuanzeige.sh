@@ -135,7 +135,7 @@ while :; do
   # Diagnose einmal je Vorfall in charging.log, beim Ende eine Abschlusszeile. Fehlmessung: Zähler bleibt.
   if [ $OK = 1 ]; then
     NPREV=$NIC
-    NIC=$(noinput_count $NIC "$ONLINE" "$IIN_MA" $PAUSED)
+    NIC=$(noinput_count $NIC "$ONLINE" "$IIN_MA" $PAUSED "$OCV")
     if [ $NIC -ge 5 ] && [ $(( (NIC - 5) % 30 )) = 0 ]; then
       [ $NIC = 5 ] && echo "$(date '+%Y-%m-%d %H:%M:%S') no input: $(charge_diag) ocv=$OCV" >> "$CHLOG"
       warn no_input "$PCT" "$AVG"

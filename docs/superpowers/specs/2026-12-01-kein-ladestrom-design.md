@@ -26,7 +26,8 @@ Die Ursache ist offen. Infrage kommen der Verbindungsaufbau mit dem Netzteil (PD
 
 ## Festgelegt
 
-- **Erkennung:** Als Messung „ohne Eingang“ zählt: Kabel steckt (`usb/online` = 1), Eingangsstrom unter 50 mA und die Ladegrenze hat nicht angehalten. Ab 5 Messungen in Folge greift die Erkennung.
+- **Erkennung:** Als Messung „ohne Eingang“ zählt: Kabel steckt (`usb/online` = 1), Eingangsstrom unter 50 mA, die Ladegrenze hat nicht angehalten und die ungeglättete OCV liegt **unter 4200 mV**. Ab 5 Messungen in Folge greift die Erkennung.
+  - Die Spannungsgrenze kam als Nachtrag nach der Prüfung am 01.12. dazu: Ab etwa 4,25 V verweigert der Ladechip mit diesem Akku selbst und meldet „Over voltage“, zum Beispiel am 28.11. von 20:08 bis 20:19 bei 4,39 V. Das ist normal und darf nicht warnen.
   - Eine Fehlmessung lässt den Zähler stehen.
   - Kurze Einbrüche auf 0 einzeln oder während des Anhaltens, wie am 30.11. nachts, lösen nichts aus.
 - **Warnung:** `--es kind warn --es reason no_input --ei pct <N> --ei mv <N>`. Sie kommt bei der 5. Messung und danach alle 30 Messungen, solange der Zustand anhält.

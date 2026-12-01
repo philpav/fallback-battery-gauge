@@ -8,7 +8,8 @@ versions are the module's `versionCode`.
 
 ### Added
 - Charging check: if a cable is connected but less than 50 mA flow in for
-  five readings in a row (and the charge limit has not paused charging), the
+  five readings in a row while the battery is below 4.20 V (about 80 %) and
+  the charge limit has not paused charging, the
   module warns „Charging not working: re-plug the cable“ (en/de/zh-CN) and
   repeats every 30 readings. Found on 2026-12-01: 72 minutes at a wall charger
   with Android reporting "Charging" but no current; re-plugging fixed it.

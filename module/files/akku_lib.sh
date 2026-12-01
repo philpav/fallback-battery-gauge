@@ -124,8 +124,9 @@ heartbeat_age() { # <datei> -> Sekunden seit der letzten Änderung; 999999, wenn
   echo $(( $(date +%s) - m ))
 }
 
-noinput_count() { # <bisher> <kabel 0|1> <eingang mA> <angehalten 0|1> -> Messungen in Folge ohne Ladestrom
-  # v7, Befund 01.12.: Kabel erkannt, Android meldete "Charging", aber 72 min floss kein Strom. Hat die
-  # Ladegrenze angehalten, ist ein kleiner Eingang normal und zählt nicht.
-  if [ "$2" = 1 ] && [ "$3" -lt 50 ] && [ "$4" != 1 ]; then echo $(( $1 + 1 )); else echo 0; fi
+noinput_count() { # <bisher> <kabel 0|1> <eingang mA> <angehalten 0|1> <ocv mV> -> Messungen in Folge ohne Ladestrom
+  # v7, Befund 01.12.: Kabel erkannt, Android meldete "Charging", aber 72 min floss kein Strom (bei 3,73 V).
+  # Zählt nicht: Ladegrenze hat angehalten, oder Akku ab 4,20 V – dann verweigert der Ladechip mit diesem Akku
+  # oft selbst ("Over voltage", 28.11.), das ist normal und kein Fall für "Kabel neu anstecken".
+  if [ "$2" = 1 ] && [ "$3" -lt 50 ] && [ "$4" != 1 ] && [ "$5" -lt 4200 ]; then echo $(( $1 + 1 )); else echo 0; fi
 }

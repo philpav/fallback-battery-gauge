@@ -153,6 +153,12 @@ CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.
 sleep 7; echo 0 > $F/class/power_supply/usb/online; sleep 3
 grep -q 'no input ended after [0-9]* readings: cable unplugged' $CL 2>/dev/null && ok || bad "q4: Abschlusszeile [$(cat $CL 2>/dev/null)]"
 pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test $CL
+# q5) Review-Befund: fast voller Akku, Ladechip verweigert ("Not charging", Eingang 0, wie 28.11. 20:08) -> keine Warnung
+: > $AKKU_SETTINGS; rm -f $CL; mkfake 4386000 4200000 1 "Not charging" -17000; mkfakebin
+CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 8 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
+grep -q -- 'no_input' $FB/calls && bad "q5: Fehlalarm bei fast vollem Akku" || ok
+[ -s $CL ] && bad "q5: Notiz bei fast vollem Akku [$(cat $CL)]" || ok
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test $CL
 # c4) Ladegrenze aus, Schalter steht noch auf 0 (z. B. nach Absturz) -> Start gibt das Laden frei
 : > $AKKU_SETTINGS; mkfake 4000000 4200000; echo 0 > $NODE; mkfakebin
 PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
