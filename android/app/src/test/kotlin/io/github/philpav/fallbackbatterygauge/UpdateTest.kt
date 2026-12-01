@@ -35,6 +35,9 @@ class UpdateTest {
     @Test fun warn_emptyNoShutdown() =
         assertEquals(Update.Warn(Reason.EMPTY_NOSHUTDOWN, 0, 3363), parseUpdate("warn", 0, 3363, null, "empty_noshutdown", null, null))
 
+    // v7: cable connected, but no current flows (found 2026-12-01)
+    @Test fun warn_noInput() = assertEquals(Update.Warn(Reason.NO_INPUT, 18, 3700), parseUpdate("warn", 18, 3700, null, "no_input", null, null))
+
     @Test fun warn_unknownReason_isLow() = assertEquals(Reason.LOW, (parseUpdate("warn", 15, 3713, null, "x", null, null) as Update.Warn).reason)
 
     @Test fun cancel_ignoresExtras() = assertEquals(Update.Cancel, parseUpdate("cancel", -1, -1, null, null, "t", "x"))
