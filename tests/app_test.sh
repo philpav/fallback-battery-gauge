@@ -68,6 +68,8 @@ wn empty 0 3391
 seen "Battery empty: shutting down in 1 minute" && ok || bad "n1: Text empty"
 wn empty_noshutdown 0 3363
 seen "Battery empty: charge now" && ok || bad "n1: Text empty_noshutdown"
+wn no_input 18 3700
+seen "Charging not working: re-plug the cable" && ok || bad "n1: Text no_input"
 # n2) danach wieder Status: weiter eine Benachrichtigung, still im Kanal status_v2 (Wichtigkeit 3, Symbol sichtbar)
 st 35 3790 none
 [ "$(count)" = 1 ] && ok || bad "n2: $(count) Benachrichtigungen statt 1"
