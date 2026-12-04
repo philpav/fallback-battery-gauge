@@ -10,8 +10,13 @@ mkdir -p "$T" && cp "$SRC/akku_lib.sh" "$SRC/guard.sh" "$T/" || { echo "FAIL Vor
 pass=0; fail=0
 ok()  { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
-N="$T/node"; DP="$T/display.pid"
-run() { AKKU_DIR="$T" GUARD_INTERVAL="${2:-1}" GUARD_MAX_AGE="$1" sh "$T/guard.sh" "$N" "$DP" >/dev/null 2>&1 & }
+# Aufruf seit v8: guard.sh <variante> <Q> <pid-datei> [restrict_cur]. Q ist der Ordner mit den Ladeschaltern.
+Q="$T/qb"; mkdir -p "$Q"; N="$Q/charging_enabled"; DP="$T/display.pid"
+run() { AKKU_DIR="$T" GUARD_INTERVAL="${2:-1}" GUARD_MAX_AGE="$1" sh "$T/guard.sh" lineage "$Q" "$DP" >/dev/null 2>&1 & }
+# Variante restrict (Stock-Kernel): <max-alter> <gemerkter restrict_cur>
+runr() { AKKU_DIR="$T" GUARD_INTERVAL=1 GUARD_MAX_AGE="$1" sh "$T/guard.sh" restrict "$Q" "$DP" "$2" >/dev/null 2>&1 & }
+rstate() { echo "$(cat "$Q/restrict_chg" 2>/dev/null)/$(cat "$Q/restrict_cur" 2>/dev/null)"; }
+waitr() { i=0; while [ $i -lt 6 ] && [ "$(rstate)" != "$1" ]; do sleep 1; i=$((i+1)); done; }
 waitfor() { i=0; while [ $i -lt 6 ] && [ "$(cat "$N")" != "$1" ]; do sleep 1; i=$((i+1)); done; }
 # eine "laufende Anzeige": ein Prozess, dessen Kommandozeile akkuanzeige.sh enthält
 printf 'sleep 60\n' > "$T/akkuanzeige.sh"
@@ -71,6 +76,28 @@ rm -f "$N"; touch "$DP.hb"; display; D=$(cat "$DP")
 run 100; G=$!; sleep 2
 kill -0 $G 2>/dev/null && ok || bad "g8: Wächter nach Lesefehler beendet"
 kill $G "$D" 2>/dev/null; sleep 1
+
+reset
+# g9) Variante restrict: angehalten (restrict_chg 1, restrict_cur 0), Anzeige läuft nicht
+#     -> freigeben und restrict_cur auf den übergebenen Wert zurückstellen
+rm -f "$N" "$DP" "$DP.hb" "$T/guard.log"; echo 1 > "$Q/restrict_chg"; echo 0 > "$Q/restrict_cur"
+runr 180 1500000; waitr "0/1500000"
+[ "$(rstate)" = "0/1500000" ] && ok || bad "g9: restrict nicht freigegeben [$(rstate)]"
+grep -q "guard: charging re-enabled (display not running)" "$T/guard.log" 2>/dev/null && ok || bad "g9: keine Notiz in guard.log"
+
+reset
+# g10) restrict, Laden frei (auch mit fremder Einschränkung auf 0,5 A) -> Wächter endet sofort und ändert nichts
+echo 1 > "$Q/restrict_chg"; echo 500000 > "$Q/restrict_cur"
+runr 180 1000000; G10=$!; sleep 2
+kill -0 $G10 2>/dev/null && { bad "g10: Wächter läuft trotz freiem Laden"; kill $G10; } || ok
+[ "$(rstate)" = "1/500000" ] && ok || bad "g10: fremde Einschränkung verändert [$(rstate)]"
+
+reset
+# g11) restrict ohne gemerkten Wert (Wächter von Hand oder nach einem Absturz) -> Standard des Treibers
+echo 1 > "$Q/restrict_chg"; echo 0 > "$Q/restrict_cur"; rm -f "$DP" "$DP.hb"
+AKKU_DIR="$T" GUARD_INTERVAL=1 sh "$T/guard.sh" restrict "$Q" "$DP" >/dev/null 2>&1 &
+waitr "0/1000000"
+[ "$(rstate)" = "0/1000000" ] && ok || bad "g11: Standard nicht gesetzt [$(rstate)]"
 
 rm -rf "$T"
 if [ $fail -eq 0 ]; then echo "PASS $pass"; exit 0; else echo "FAILED $fail, PASS $pass"; exit 1; fi
