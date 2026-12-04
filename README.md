@@ -54,18 +54,20 @@ module turns them into a usable estimate.
   - First a warning, one minute later `svc power shutdown`.
   - Plugging in a charger that actually charges cancels it.
 - **Charge limit** (off by default): stops charging at about 80, 85, 90 or
-  95 % and resumes 100 mV below. See [Settings](#settings). It needs a kernel
-  switch that LineageOS-based ROMs have and Motorola's stock ROM does not
-  (see [Supported devices](#supported-devices)).
+  95 % and resumes 100 mV below. See [Settings](#settings). It uses the
+  kernel's charging switch: the one LineageOS-based ROMs have, or the two
+  switches of Motorola's stock kernel. If the kernel has neither, or the
+  switch has no effect, the app says so.
 - **Log**: one CSV line per reading in `/data/local/tmp/akkuanzeige/log.csv`.
 - **Self-retirement**: when Android reports real battery readings again (for
   example after a readable battery is fitted), the module removes its
   notification and exits.
 
 It never writes to Android's battery values. The charging switch is only
-turned off by the charge limit; at start, stop and boot the module always
-switches it back on. The status bar keeps showing Android's (wrong) battery
-icon next to the number.
+turned off by the charge limit; at start, stop and boot the module makes sure
+charging is enabled. With the charge limit off it does not write the stock
+kernel's switches at all, unless they were left in the paused state. The
+status bar keeps showing Android's (wrong) battery icon next to the number.
 
 ## Settings
 
@@ -83,10 +85,31 @@ so the script can read them before the first unlock. The script reads them
 every minute; a missing or invalid value counts as the default.
 
 **Charge limit.** When the load-corrected voltage reaches the limit while a
-cable is connected, the script writes `0` to
-`/sys/class/qcom-battery/charging_enabled`. The battery stops charging, and the
-phone keeps running from USB. At 100 mV below the limit it writes `1` again.
-The notification then says `charge limit reached, not charging`.
+cable is connected, the script pauses charging through the kernel's charging
+switch. The battery stops charging, and the phone keeps running from USB. At
+100 mV below the limit charging resumes. While paused, the notification says
+`charge limit reached, not charging`.
+
+The script knows two switches under `/sys/class/qcom-battery/` and picks one
+at start:
+
+| Kernel | Switch | Paused | Charging |
+|---|---|---|---|
+| LineageOS-based, for example EvolutionX | `charging_enabled` | `0` | `1` |
+| Motorola stock (since version 8) | `restrict_chg` and `restrict_cur` | `restrict_cur` = `0` and `restrict_chg` = `1` | `restrict_chg` = `0`, `restrict_cur` back to its previous value (driver default `1000000`) |
+
+Both set the charger firmware's charge current to zero; the LineageOS switch
+is a wrapper around the same two values. A restriction to a current above
+zero that something else has set is left alone.
+
+**Self-check and hints (since version 8).** After pausing, the script checks
+that the battery really stops charging. If more than 200 mA still flow into
+the battery in two readings in a row, or the switch cannot be set twice in a
+row, it enables charging again and turns the limit off until you switch it
+off and on. The app then shows „Charge limit not working: charging did not
+stop“. If the kernel has neither switch, it shows „Charge limit not available
+on this device“. Both come as a notification with sound while the limit is
+on, and as a line under the switch on the settings screen.
 
 Charging is always enabled again:
 - when the cable is unplugged;
@@ -129,7 +152,7 @@ PMIC ──(sysfs, root)──▶ akkuanzeige.sh ──(am broadcast)──▶ a
                         │            └── settings.conf (written by the app)
                         ├─ warnings (vibration)
                         ├─ clean shutdown
-                        └─ charge limit (charging_enabled) + guard.sh
+                        └─ charge limit (charging switch) + guard.sh
 ```
 
 The app only displays the result and edits the settings. All measuring and
@@ -168,10 +191,13 @@ computing happens in the shell script (`module/files/akkuanzeige.sh`, logic in
    ```sh
    am broadcast -f 0x20 -n io.github.philpav.fallbackbatterygauge/.UpdateReceiver \
      -a io.github.philpav.fallbackbatterygauge.UPDATE \
-     --es kind status --ei pct 70 --ei mv 3980 --es cable none   # cable: none|charging|idle|limit
+     --es kind status --ei pct 70 --ei mv 3980 --es cable none --es limit ok
+     # cable: none|charging|idle|limit   limit: ok|unsupported|failed (can the charge limit work here?)
    ```
 
-   Warnings use `--es kind warn --es reason low|empty|empty_noshutdown`, and
+   Warnings use `--es kind warn --es reason low|empty|empty_noshutdown|no_input`,
+   hints about the charge limit use
+   `--es kind notice --es reason limit_unsupported|limit_failed`, and
    `--es kind cancel` removes the notification.
 
 ### Accuracy
@@ -207,12 +233,14 @@ Without them the installation stops with „Unsupported device“.
 - **Probably works, untested:** the same phone sold as Edge 40 Pro or
   moto X40 (Chinese model, 4600 mAh battery). The percentages then come from a
   different cell and are only approximate.
-- **Charge limit:** uses `/sys/class/qcom-battery/charging_enabled`. LineageOS
-  added this switch to the charger driver, so LineageOS-based ROMs such as
-  EvolutionX have it. **Motorola's stock ROM does not.** There the charge
-  limit has no effect in version 7, and `akkuanzeige.out` says
+- **Charge limit:** needs a charging switch in the kernel (see
+  [Settings](#settings)). LineageOS-based ROMs such as EvolutionX have
+  `charging_enabled`; Motorola's stock kernel has `restrict_chg` and
+  `restrict_cur`, which version 8 uses. Up to version 7 the charge limit had
+  no effect on the stock ROM. Without any switch the app shows „Charge limit
+  not available on this device“, and `akkuanzeige.out` says
   `charge limit not supported on this device`. The display, the warnings and
-  the shutdown work on both.
+  the shutdown do not depend on it.
 - Other phones need other channel names and, above all, their own voltage
   table (see [Adapting to another cell](#adapting-to-another-cell)).
 
@@ -356,7 +384,8 @@ tail -3 log.csv                   # the last readings, one per minute
 sh akkuanzeige.sh --once          # one reading, e.g. "approx. 70 % · 3.98 V · none"
 sh stop.sh; sh start.sh           # restart the display
 cat /data/user_de/0/io.github.philpav.fallbackbatterygauge/files/settings.conf
-cat /sys/class/qcom-battery/charging_enabled   # 1 = charging allowed
+cat /sys/class/qcom-battery/charging_enabled   # LineageOS-based kernels: 1 = charging allowed
+cat /sys/class/qcom-battery/restrict_chg /sys/class/qcom-battery/restrict_cur   # stock kernel: paused is 1 and 0
 ```
 
 **No number in the status bar**
@@ -416,9 +445,10 @@ charger often stops by itself there and reports "Over voltage" (see
 The charge limit has paused charging, which is expected at the limit.
 `akkuanzeige.out` lists every pause and resume. If charging stays paused
 although it should not:
-- `cat /sys/class/qcom-battery/charging_enabled` shows `0`;
+- `cat /sys/class/qcom-battery/charging_enabled` shows `0` (on the stock
+  kernel: `restrict_chg` shows `1` and `restrict_cur` shows `0`);
 - turn the charge limit off in the settings, unplug the cable, or run
-  `sh stop.sh`. Each of these writes `1`;
+  `sh stop.sh`. Each of these enables charging again;
 - `guard: charging re-enabled (…)` in `guard.log` means the watchdog had to
   step in.
 
@@ -526,9 +556,9 @@ Module and app share one version: the app reads it from
   little.
 - Wireless charging is treated as "no cable"; the charge limit does not act on
   it.
-- Version 7: the charge limit does not work on Motorola's stock ROM, because
-  its kernel lacks the charging switch (see
-  [Supported devices](#supported-devices)).
+- Up to version 7 the charge limit does not work on Motorola's stock ROM,
+  because its kernel lacks the LineageOS charging switch. Version 8 uses the
+  stock kernel's own switches (see [Supported devices](#supported-devices)).
 - This is a stopgap until a battery the phone can read is fitted.
 
 ## Disclaimer
@@ -549,9 +579,11 @@ Ohne Modul läuft das Handy bis etwa 2,8 V und geht dann hart aus.
 
 Ein Tipp auf das App-Symbol öffnet die Einstellungen:
 - **Ladegrenze:** Standard aus. Sie hält das Laden bei etwa 80–95 % an und
-  lädt 100 mV darunter weiter. Auf Motorolas Stock-ROM wirkt sie in Version 7
-  nicht: Dem Kernel fehlt dort der Ladeschalter, den ROMs auf Basis von
-  LineageOS (zum Beispiel EvolutionX) mitbringen.
+  lädt 100 mV darunter weiter. Sie braucht einen Ladeschalter im Kernel: den
+  von LineageOS (zum Beispiel unter EvolutionX) oder, seit Version 8, die
+  beiden Schalter von Motorolas Stock-Kernel. Fehlt beides oder wirkt der
+  Schalter nicht, zeigt die App einen Hinweis. Bis Version 7 wirkte die
+  Ladegrenze auf dem Stock-ROM nicht.
 - **Herunterfahren:** Standard an. Einstellbar von 3,30 bis 3,50 V,
   abschaltbar nach einer Rückfrage.
 - **Sprache:** Deutsch, Englisch oder vereinfachtes Chinesisch. Ohne eigene

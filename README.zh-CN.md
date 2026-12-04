@@ -31,7 +31,7 @@
   - 当连续两次读数中，经负载修正的电压都不高于关机电压且未在充电时触发。
   - 先发出警告，一分钟后执行 `svc power shutdown`。
   - 在这一分钟内接上确实在充电的充电器即可取消。
-- **充电上限**（默认关闭）：在约 80、85、90 或 95 % 时停止充电，低于上限 100 mV 时继续充电。见「设置」。它需要一个内核开关：基于 LineageOS 的 ROM 有这个开关，摩托罗拉原厂 ROM 没有（见「支持的设备」）。
+- **充电上限**（默认关闭）：在约 80、85、90 或 95 % 时停止充电，低于上限 100 mV 时继续充电。见「设置」。它使用内核的充电开关：基于 LineageOS 的 ROM 自带的开关，或摩托罗拉原厂内核的两个开关。如果内核两者都没有，或者开关不起作用，应用会给出提示。
 - **日志**：每次读数在 `/data/local/tmp/akkuanzeige/log.csv` 中记录一行。
 - **自动退出**：当 Android 再次报告真实的电池数据（例如换上了可读取的电池）时，模块会移除通知并退出。
 
@@ -49,7 +49,18 @@
 
 设置保存在应用的设备加密存储中（`/data/user_de/0/io.github.philpav.fallbackbatterygauge/files/settings.conf`），因此首次解锁前脚本也能读取。脚本每分钟读取一次；缺失或无效的值按默认值处理。
 
-**充电上限**：插着充电线时，如果经负载修正的电压达到上限，脚本会向 `/sys/class/qcom-battery/charging_enabled` 写入 `0`。电池停止充电，手机继续由 USB 供电。电压低于上限 100 mV 时再写入 `1`。此时通知显示「已达充电上限，未充电」。
+**充电上限**：插着充电线时，如果经负载修正的电压达到上限，脚本会通过内核的充电开关暂停充电。电池停止充电，手机继续由 USB 供电。电压低于上限 100 mV 时恢复充电。暂停期间通知显示「已达充电上限，未充电」。
+
+脚本支持 `/sys/class/qcom-battery/` 下的两种开关，启动时自动选择：
+
+| 内核 | 开关 | 暂停 | 充电 |
+|---|---|---|---|
+| 基于 LineageOS（如 EvolutionX） | `charging_enabled` | `0` | `1` |
+| 摩托罗拉原厂（第 8 版起） | `restrict_chg` 和 `restrict_cur` | `restrict_cur` = `0` 且 `restrict_chg` = `1` | `restrict_chg` = `0`，`restrict_cur` 恢复为之前的值（驱动默认 `1000000`） |
+
+两种方式都把充电固件的充电电流设为零。充电上限关闭时，脚本不会写入原厂内核的开关（除非它们停留在暂停状态）。
+
+**自检和提示（第 8 版起）**：暂停后，脚本会检查电池是否真的停止充电。如果连续两次读数仍有超过 200 mA 的电流流入电池，或者开关连续两次无法设置，脚本会恢复充电并关闭充电上限，直到你把它关闭再重新开启。此时应用显示「充电上限无效：充电没有停止」。如果内核没有任何充电开关，应用显示「此设备不支持充电上限」。充电上限开启时，这两种提示会以带声音的通知出现，同时显示在设置界面的开关下方。
 
 以下情况一定会恢复充电：拔掉充电线、电压低于 3.70 V、读数失败、关闭充电上限、显示脚本启动或停止（`stop.sh`，卸载时也会执行）、开机。如果显示脚本在暂停充电期间停止运行，一个小型看门狗（`guard.sh`）会恢复充电：脚本进程消失时约 1 分钟内，脚本卡住时约 6 分钟后。深度睡眠后单次延迟的心跳不算。看门狗会把操作记录在 `guard.log` 中。只有脚本和看门狗同时被强制终止时，充电才会保持暂停，直到下次开机。
 
@@ -88,7 +99,7 @@ ls /sys/bus/iio/devices/iio:device0/ | grep pm8550b
 
 - **已测试**：摩托罗拉 Edge+ 2023（XT2301-1，`rtwo`），副厂「PC51」电池；EvolutionX（Android 17，root：BakaSU）和摩托罗拉原厂 ROM（Android 16，`W1TRS36H.56-13-1-5`，root：KernelSU Next）。
 - **可能可用，未测试**：同一款手机的 Edge 40 Pro 和 moto X40（国行，4600 mAh 电池）。这种情况下电压表来自另一块电池，百分比只是近似值。
-- **充电上限**：使用 `/sys/class/qcom-battery/charging_enabled`。这个开关是 LineageOS 在充电驱动中添加的，基于 LineageOS 的 ROM（如 EvolutionX）都有。**摩托罗拉原厂 ROM 没有这个开关**：在第 7 版中，充电上限在原厂 ROM 上不起作用，`akkuanzeige.out` 中会显示 `charge limit not supported on this device`。电量显示、警告和关机在两种 ROM 上都正常工作。
+- **充电上限**：需要内核中的充电开关（见「设置」）。基于 LineageOS 的 ROM（如 EvolutionX）有 `charging_enabled`；摩托罗拉原厂内核有 `restrict_chg` 和 `restrict_cur`，第 8 版起使用它们。第 7 版及之前，充电上限在原厂 ROM 上不起作用。没有任何开关时，应用显示「此设备不支持充电上限」，`akkuanzeige.out` 中会显示 `charge limit not supported on this device`。电量显示、警告和关机不依赖它。
 - 其他手机需要不同的通道名称，更重要的是需要自己的电压表（见英文版「Adapting to another cell」）。
 
 ## 安装
@@ -168,7 +179,8 @@ tail -3 log.csv                   # 最近的读数，每分钟一行
 sh akkuanzeige.sh --once          # 读取一次并输出，例如 "approx. 70 % · 3.98 V · none"
 sh stop.sh; sh start.sh           # 重启显示
 cat /data/user_de/0/io.github.philpav.fallbackbatterygauge/files/settings.conf
-cat /sys/class/qcom-battery/charging_enabled   # 1 = 允许充电
+cat /sys/class/qcom-battery/charging_enabled   # 基于 LineageOS 的内核：1 = 允许充电
+cat /sys/class/qcom-battery/restrict_chg /sys/class/qcom-battery/restrict_cur   # 原厂内核：暂停时为 1 和 0
 ```
 
 **状态栏没有数字**
@@ -195,7 +207,7 @@ cat /sys/class/qcom-battery/charging_enabled   # 1 = 允许充电
 电量高于约 80 %（4.20 V）时不会出现此警告：使用这块电池时，充电器常在此时自行停止并报告 "Over voltage"（见「已连接，但未充电」）。这是正常现象，重新插拔也没有用。
 
 **「已达充电上限，未充电」，或充电没有恢复**
-达到上限时暂停充电是正常的，`akkuanzeige.out` 会记录每次暂停和恢复。如果不该暂停却仍在暂停：关闭充电上限、拔掉充电线或运行 `sh stop.sh`，它们都会写入 `1`。`guard.log` 中出现 `guard: charging re-enabled (…)` 表示看门狗介入过。
+达到上限时暂停充电是正常的，`akkuanzeige.out` 会记录每次暂停和恢复。如果不该暂停却仍在暂停：关闭充电上限、拔掉充电线或运行 `sh stop.sh`，它们都会恢复充电。`guard.log` 中出现 `guard: charging re-enabled (…)` 表示看门狗介入过。
 
 **手机意外关机**
 重启后查看 `log.csv` 的最后几行：如果最后两行的 `ocv_mv` 都不高于关机电压，说明是模块关的机（一分钟前有警告）；如果更高，则是其他原因，或者硬件在下一次读数前就断电了。
