@@ -50,10 +50,10 @@
 - `ineffective_count <bisher> <akkustrom mA, negativ = lädt>` → Zähler
 - `limit_state <variante> <fehlgeschlagen 0|1>` → `ok|unsupported|failed`
 
-- [ ] Tests für alle neun Funktionen in `tests/akku_test.sh` (Ordner mit Dateien als Schalter), inklusive: `restrict` mit fremder Einschränkung bleibt bei `limit_reset` unberührt; Lesefehler bei `limit_enabled`; `ineffective_count 1 -201` = 2, `… 1 -200` = 0, `… 1 300` = 0.
-- [ ] `AKKU_DIR=module/files dash tests/akku_test.sh` schlägt fehl (Funktionen fehlen).
-- [ ] Funktionen schreiben. Tests grün unter dash und, wenn vorhanden, bash.
-- [ ] Commit `feat(module): charging switch layer with stock restrict_chg/restrict_cur`.
+- [x] Tests für alle neun Funktionen in `tests/akku_test.sh` (Ordner mit Dateien als Schalter), inklusive: `restrict` mit fremder Einschränkung bleibt bei `limit_reset` unberührt; Lesefehler bei `limit_enabled`; `ineffective_count 1 -201` = 2, `… 1 -200` = 0, `… 1 300` = 0.
+- [x] `AKKU_DIR=module/files dash tests/akku_test.sh` schlägt fehl (Funktionen fehlen).
+- [x] Funktionen schreiben. Tests grün unter dash und, wenn vorhanden, bash.
+- [x] Commit `feat(module): charging switch layer with stock restrict_chg/restrict_cur`.
 
 ### Task 2: Wächter mit Varianten
 
@@ -61,9 +61,9 @@
 
 **Interfaces:** Aufruf `guard.sh <variante> <Q> <pid-datei> [restrict_cur µA]`.
 
-- [ ] `tests/guard_test.sh` auf den neuen Aufruf umstellen (Schalter `"$T/qb/charging_enabled"`), dazu `g9`: `restrict`, Anzeige läuft nicht → `restrict_chg` = 0 und `restrict_cur` = übergebener Wert; `g10`: `restrict` frei → Wächter endet sofort.
-- [ ] Test schlägt fehl, dann `guard.sh` umstellen, dann grün.
-- [ ] Commit `feat(module): guard supports both switch variants`.
+- [x] `tests/guard_test.sh` auf den neuen Aufruf umstellen (Schalter `"$T/qb/charging_enabled"`), dazu `g9`: `restrict`, Anzeige läuft nicht → `restrict_chg` = 0 und `restrict_cur` = übergebener Wert; `g10`: `restrict` frei → Wächter endet sofort.
+- [x] Test schlägt fehl, dann `guard.sh` umstellen, dann grün.
+- [x] Commit `feat(module): guard supports both switch variants`.
 
 ### Task 3: Anzeige, `stop.sh`, `service.sh`, `customize.sh`
 
@@ -71,11 +71,11 @@
 
 **Interfaces:** nutzt Task 1 und 2. `measure` setzt zusätzlich `ICHG_MA` (mit Vorzeichen).
 
-- [ ] Gerätetests ergänzen: `r1` (restrict: anhalten, weiterladen, Werte der Schalter), `r2` (Grenze aus, fremde Einschränkung unberührt), `r3` (Start gibt übrig gebliebenes Anhalten frei), `w1` (Akkustrom −2 A bleibt → freigegeben, Ausgabezeile, `notice limit_failed`, `--es limit failed`, kein erneutes Anhalten), `w2` (Schalter nicht setzbar → `limit_failed`), `u1` (kein Schalter, Grenze an → genau ein `notice limit_unsupported`, `--es limit unsupported`), `u2` (kein Schalter, Grenze aus → kein Hinweis), `n` zusätzlich `--es limit ok`. `stopguards` an den neuen Wächter-Aufruf anpassen.
-- [ ] `tests/check_customize.sh`: Installationsausgabe nennt die gefundene Variante oder „not available“.
-- [ ] Skripte umstellen. `charge_diag` meldet `switch=` je Variante.
-- [ ] Mac: `akku_test.sh`, `guard_test.sh`, `check_customize.sh`, `check_meta.sh` grün. Handy: `sh scripts/device-test.sh` grün.
-- [ ] Commit `feat(module): charge limit on stock kernels, self-check and notice`.
+- [x] Gerätetests ergänzen: `r1` (restrict: anhalten, weiterladen, Werte der Schalter), `r2` (Grenze aus, fremde Einschränkung unberührt), `r3` (Start gibt übrig gebliebenes Anhalten frei), `w1` (Akkustrom −2 A bleibt → freigegeben, Ausgabezeile, `notice limit_failed`, `--es limit failed`, kein erneutes Anhalten), `w2` (Schalter nicht setzbar → `limit_failed`), `u1` (kein Schalter, Grenze an → genau ein `notice limit_unsupported`, `--es limit unsupported`), `u2` (kein Schalter, Grenze aus → kein Hinweis), `n` zusätzlich `--es limit ok`. `stopguards` an den neuen Wächter-Aufruf anpassen.
+- [x] `tests/check_customize.sh`: Installationsausgabe nennt die gefundene Variante oder „not available“.
+- [x] Skripte umstellen. `charge_diag` meldet `switch=` je Variante.
+- [x] Mac: `akku_test.sh`, `guard_test.sh`, `check_customize.sh`, `check_meta.sh` grün. Handy: `sh scripts/device-test.sh` grün.
+- [x] Commit `feat(module): charge limit on stock kernels, self-check and notice`.
 
 ### Task 4: App
 
@@ -87,13 +87,19 @@
 - `object LimitStateStore { fun read(ctx): LimitState?; fun write(ctx, state: LimitState?) }`, Datei `limit.state` im gerätegeschützten Speicher
 - Layout-ID `charge_limit_hint`
 
-- [ ] `UpdateTest.kt`: `notice_limitUnsupported`, `notice_limitFailed`, `notice_unknownReason_isNull`, `limitState_parse`, `iconText` für `Notice`.
-- [ ] `tests/app_test.sh`: `h1`/`h2` Hinweistexte (en), `h3` Datei `limit.state` nach einem Status mit `--es limit unsupported`, `h4` Status ohne `limit` löscht sie.
-- [ ] App-Code und Texte. Build und Unit-Tests in der CI.
-- [ ] Commit `feat(app): charge limit notice and settings hint`.
+- [x] `UpdateTest.kt`: `notice_limitUnsupported`, `notice_limitFailed`, `notice_unknownReason_isNull`, `limitState_parse`, `iconText` für `Notice`.
+- [x] `tests/app_test.sh`: `h1`/`h2` Hinweistexte (en), `h3` Datei `limit.state` nach einem Status mit `--es limit unsupported`, `h4` Status ohne `limit` löscht sie.
+- [x] App-Code und Texte. Build und Unit-Tests in der CI.
+- [x] Commit `feat(app): charge limit notice and settings hint`.
 
 ### Task 5: Doku, Version 8, Test beim Laden, Release
 
-- [ ] README (en, zh-CN, Kurzfassung), CHANGELOG `[8]`, `module.prop`, `update.json`.
+- [x] README (en, zh-CN, Kurzfassung), CHANGELOG `[8]`, `module.prop`, `update.json`.
 - [ ] Test am Gerät beim Laden auf dem Stock-ROM: Anhalten stoppt den Ladestrom, Freigeben lässt ihn wieder fließen. Ergebnis in den CHANGELOG.
 - [ ] Nach dem Ja des Nutzers: `check-personal-data.sh`, Tag `v8` pushen, dann `main`.
+
+## Stand 05.12.2026, 00:50
+
+- Task 1 bis 4 sind erledigt. Mac: `akku_test.sh` 137, `guard_test.sh` 17, `check_customize.sh` 10, `check_meta.sh` 9. Handy (Stock-ROM): `akku_test.sh` 137, `guard_test.sh` 17, `akkuanzeige_test.sh` 63, `check_stop.sh` 2, `check_module.sh`. CI auf dem Zweig `feat/stock-charge-limit` grün, einschließlich der App.
+- Die App v8 aus der CI ist auf dem Handy installiert. Ohne Ton geprüft: `limit.state` folgt dem Status, die Einstellungen zeigen beide Hinweise und bei `ok` keinen.
+- Offen: `tests/app_test.sh` am Handy (spielt Warntöne, deshalb nachts nicht gelaufen), der Test beim Laden auf dem Stock-ROM (der Akku war voll) und das Release.
