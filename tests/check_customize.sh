@@ -22,5 +22,15 @@ case "$out" in *in_current_pm8550b_iin_fb_input*) ok ;; *) bad "iin fehlt: Kanal
 case "$out" in *"ABORT ! See Supported devices: https://github.com/philpav/fallback-battery-gauge#supported-devices"*) ok ;; *) bad "iin fehlt: Hinweis fehlt [$out]" ;; esac
 case "$out" in *"不支持此设备"*) ok ;; *) bad "iin fehlt: chinesische Meldung fehlt [$out]" ;; esac
 
+# v8: die Installation nennt, ob und über welchen Schalter die Ladegrenze auf diesem Kernel geht
+: > "$I/in_current_pm8550b_iin_fb_input"; Q="$T/class/qcom-battery"; mkdir -p "$Q"
+out=$(install)
+case "$out" in *"Charge limit: not available"*) ok ;; *) bad "kein Schalter: Hinweis fehlt [$out]" ;; esac
+case "$out" in *"充电上限不可用"*) ok ;; *) bad "kein Schalter: chinesischer Hinweis fehlt [$out]" ;; esac
+: > "$Q/restrict_chg"; : > "$Q/restrict_cur"; out=$(install)
+case "$out" in *"Charge limit: stock charging switches found"*) ok ;; *) bad "Stock-Schalter nicht genannt [$out]" ;; esac
+: > "$Q/charging_enabled"; out=$(install)
+case "$out" in *"Charge limit: LineageOS charging switch found"*) ok ;; *) bad "LineageOS-Schalter nicht genannt [$out]" ;; esac
+
 rm -rf "$T"
 if [ $fail -eq 0 ]; then echo "PASS $pass"; exit 0; else echo "FAILED $fail, PASS $pass"; exit 1; fi

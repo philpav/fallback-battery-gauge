@@ -11,6 +11,7 @@ done
 # Beim Booten kann keine Anzeige laufen: alte PID-Datei könnte eine inzwischen fremde PID enthalten.
 rm -f $DIR/pid
 # Ladegrenze: nach dem Start nie angehalten beginnen
-N=/sys/class/qcom-battery/charging_enabled
-[ -e $N ] && echo 1 > $N
+. $DIR/akku_lib.sh
+Q=/sys/class/qcom-battery
+limit_reset "$(limit_backend $Q)" $Q
 sh $DIR/start.sh > $DIR/service.out 2>&1

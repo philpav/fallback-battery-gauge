@@ -13,7 +13,7 @@ else
 fi
 rm -f $DIR/pid
 # Ladegrenze: das Laden nie angehalten zurücklassen (auch beim Deinstallieren, uninstall.sh ruft stop.sh)
-N="${AKKU_SYSROOT:-/sys}/class/qcom-battery/charging_enabled"
-[ -e "$N" ] && echo 1 > "$N"
+Q="${AKKU_SYSROOT:-/sys}/class/qcom-battery"
+limit_reset "$(limit_backend "$Q")" "$Q"
 # Benachrichtigungen der App entfernen
 timeout 15 am broadcast -f 0x20 -n "$APP_PKG/.UpdateReceiver" -a "$APP_PKG.UPDATE" --es kind cancel >/dev/null 2>&1

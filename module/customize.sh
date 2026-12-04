@@ -9,3 +9,13 @@ for c in in_voltage_pm8550b_vbat_sns_qbg_input in_current_pm8550b_ichg_fb_input 
     abort "! See Supported devices: https://github.com/philpav/fallback-battery-gauge#supported-devices"
   fi
 done
+# Charge limit (v8): say at install time whether this kernel has a charging switch the module can use.
+Q="${AKKU_SYSROOT:-/sys}/class/qcom-battery"
+if [ -e "$Q/charging_enabled" ]; then
+  ui_print "- Charge limit: LineageOS charging switch found."
+elif [ -e "$Q/restrict_chg" ] && [ -e "$Q/restrict_cur" ]; then
+  ui_print "- Charge limit: stock charging switches found."
+else
+  ui_print "- Charge limit: not available, this kernel has no charging switch."
+  ui_print "- 充电上限不可用：此内核没有充电开关。"
+fi

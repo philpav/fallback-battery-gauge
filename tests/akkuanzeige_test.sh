@@ -15,10 +15,15 @@ mkfake() { # <vbat_uV> <android_voltage_now_uV> [usb_online status iin_uA]
   mkdir -p $F/class/qcom-battery; echo 1 > $F/class/qcom-battery/charging_enabled
 }
 NODE=$F/class/qcom-battery/charging_enabled
+QB=$F/class/qcom-battery
+# v8: Variante restrict (Stock-Kernel): statt charging_enabled die Schalter restrict_chg und restrict_cur
+mkrestrict() { rm -rf $NODE; echo "${1:-0}" > $QB/restrict_chg; echo "${2:-1000000}" > $QB/restrict_cur; }
+rst() { echo "$(cat $QB/restrict_chg 2>/dev/null)/$(cat $QB/restrict_cur 2>/dev/null)"; }
+ICHG="$F/bus/iio/devices/iio:device0/in_current_pm8550b_ichg_fb_input"
 . $DIR/akku_lib.sh
 # Wächter der Testläufe beenden: ein übrig gebliebener (60-s-Takt) würde den nächsten Test blockieren
 # (kill -9: ein Wächter im sleep bearbeitet TERM erst nach dem sleep; nur Wächter des Test-Schalters)
-stopguards() { pkill -9 -f "guard.sh $NODE" 2>/dev/null; sleep 1; rm -f $DIR/pid.test.guard $DIR/pid.test.hb; }
+stopguards() { pkill -9 -f "guard.sh .*$QB" 2>/dev/null; sleep 1; rm -f $DIR/pid.test.guard $DIR/pid.test.hb; }
 # Eigene Einstellungsdatei: die echten Einstellungen der App dürfen die Tests nicht beeinflussen (leer = Standard)
 export AKKU_SETTINGS=$DIR/settings.test; : > $AKKU_SETTINGS
 # Ersatz für svc/cmd/am/pm: protokolliert Aufrufe statt das Handy herunterzufahren, zu vibrieren
@@ -83,7 +88,7 @@ pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
 # n) Protokoll 2: Status mit Zahlen und Kennungen statt Text (4,30 V, 300 mA -> OCV 4313, 90 %)
 mkfake 4300000 4200000; mkfakebin
 PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-grep -q -- '--es kind status --ei pct 90 --ei mv 4313 --es cable none' $FB/calls && ok || bad "n: Status [$(cat $FB/calls)]"
+grep -q -- '--es kind status --ei pct 90 --ei mv 4313 --es cable none --es limit ok' $FB/calls && ok || bad "n: Status [$(cat $FB/calls)]"
 pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
 # n2) Fehlmessung: pct und mv -1
 mkfake garbage 4200000; mkfakebin
@@ -159,6 +164,77 @@ CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.
 grep -q -- 'no_input' $FB/calls && bad "q5: Fehlalarm bei fast vollem Akku" || ok
 [ -s $CL ] && bad "q5: Notiz bei fast vollem Akku [$(cat $CL)]" || ok
 pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test $CL
+# >>> v8
+# r1) Variante restrict (Stock-Kernel ohne charging_enabled): anhalten = restrict_cur 0 und restrict_chg 1,
+#     weiterladen = restrict_chg 0 und restrict_cur wie vor dem Anhalten (hier 1500000)
+printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
+mkfake 4350000 4200000 1 Charging 2000000; mkrestrict 0 1500000; mkfakebin
+PATH=$FB:$PATH INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1 &
+sleep 2
+[ "$(rst)" = "1/0" ] && ok || bad "r1: nicht angehalten [$(rst)]"
+grep -q -- '--es cable limit --es limit ok' $FB/calls && ok || bad "r1: Status ohne limit [$(cat $FB/calls)]"
+echo 4150000 > "$F/bus/iio/devices/iio:device0/in_voltage_pm8550b_vbat_sns_qbg_input"
+sleep 4
+[ "$(rst)" = "0/1500000" ] && ok || bad "r1: nicht weitergeladen [$(rst)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test; stopguards
+# r2) restrict, Ladegrenze aus, fremde Einschränkung auf 0,5 A -> das Skript fasst die Stock-Schalter nicht an
+: > $AKKU_SETTINGS; mkfake 4350000 4200000 1 Charging 2000000; mkrestrict 1 500000; mkfakebin
+PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 4 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
+[ "$(rst)" = "1/500000" ] && ok || bad "r2: fremde Einschränkung verändert [$(rst)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+# r3) restrict, Ladegrenze aus, die Schalter stehen noch auf "angehalten" (z. B. nach Absturz) -> Start gibt frei
+: > $AKKU_SETTINGS; mkfake 4000000 4200000; mkrestrict 1 0; mkfakebin
+PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
+[ "$(rst)" = "0/1000000" ] && ok || bad "r3: Start hat das Laden nicht freigegeben [$(rst)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+# r5) restrict, Ladegrenze an, unter der Grenze: restrict_cur steht noch auf 0 (ließ sich beim Freigeben nicht
+#     zurückstellen, weil der Treiber Werte über der Thermik-Grenze ablehnt) -> wird nachgeholt
+printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
+mkfake 4000000 4200000 1 Charging 2000000; mkrestrict 0 0; mkfakebin
+PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
+[ "$(rst)" = "0/1000000" ] && ok || bad "r5: restrict_cur nicht zurückgestellt [$(rst)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+# w1) Wirkprüfung: der Schalter steht auf "angehalten", aber der Akku wird weiter mit 2 A geladen (Roh-Strom
+#     negativ) -> nach 2 Messungen freigeben, Grenze aus, ein Hinweis limit_failed, Status meldet limit failed
+printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS; CL=$DIR/charging.test.log; rm -f $CL
+mkfake 4450000 4200000 1 Charging 2000000; echo -2000000 > "$ICHG"; mkfakebin
+CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1 &
+sleep 7
+[ "$(cat $NODE)" = 1 ] && ok || bad "w1: nicht freigegeben [$(cat $NODE)]"
+grep -q "charge limit: charging did not stop, limit disabled" $DIR/out.test && ok || bad "w1: Ausgabe [$(cat $DIR/out.test)]"
+[ "$(grep -c -- '--es kind notice --es reason limit_failed' $FB/calls)" = 1 ] && ok || bad "w1: nicht genau ein Hinweis limit_failed [$(grep -c -- 'kind notice' $FB/calls)]"
+grep -q -- '--es limit failed' $FB/calls && ok || bad "w1: Status ohne limit failed"
+[ "$(grep -c 'charge limit: paused at' $DIR/out.test)" = 1 ] && ok || bad "w1: erneut angehalten [$(cat $DIR/out.test)]"
+grep -q 'limit failed: charging did not stop' $CL 2>/dev/null && ok || bad "w1: keine Zeile in charging.log [$(cat $CL 2>/dev/null)]"
+# w1b) aus- und wieder einschalten -> neuer Versuch; diesmal wirkt der Schalter (Akkustrom positiv), es bleibt angehalten
+: > $AKKU_SETTINGS; sleep 3; echo 300000 > "$ICHG"
+printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS; sleep 5
+[ "$(cat $NODE)" = 0 ] && ok || bad "w1b: nach Aus und Ein kein neuer Versuch [$(cat $DIR/out.test)]"
+grep -q -- '--es cable limit --es limit ok' $FB/calls && ok || bad "w1b: Status nicht wieder ok"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test $CL; stopguards
+# w2) der Schalter lässt sich nicht setzen (hier: ein Ordner statt einer Datei) -> nach 2 Versuchen limit_failed
+printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
+mkfake 4350000 4200000 1 Charging 2000000; rm -f $NODE; mkdir $NODE; mkfakebin
+PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 6 sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1
+grep -q "charge limit: switch cannot be set, limit disabled" $DIR/out.test && ok || bad "w2: Ausgabe [$(cat $DIR/out.test)]"
+[ "$(grep -c -- '--es kind notice --es reason limit_failed' $FB/calls)" = 1 ] && ok || bad "w2: nicht genau ein Hinweis [$(grep -c -- 'kind notice' $FB/calls)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+# u1) kein Ladeschalter (weder LineageOS noch Stock), Ladegrenze an -> genau ein Hinweis limit_unsupported,
+#     der Status meldet limit unsupported
+printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
+mkfake 4350000 4200000 1 Charging 2000000; rm -f $NODE; mkfakebin
+PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 5 sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1
+[ "$(grep -c -- '--es kind notice --es reason limit_unsupported' $FB/calls)" = 1 ] && ok || bad "u1: nicht genau ein Hinweis [$(grep -c -- 'kind notice' $FB/calls)]"
+grep -q -- '--es cable charging --es limit unsupported' $FB/calls && ok || bad "u1: Status ohne limit unsupported [$(cat $FB/calls)]"
+grep -q "charge limit not supported on this device" $DIR/out.test && ok || bad "u1: Ausgabe [$(cat $DIR/out.test)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+# u2) kein Ladeschalter, Ladegrenze aus -> kein Hinweis; der Status meldet trotzdem limit unsupported
+: > $AKKU_SETTINGS; mkfake 4000000 4200000; rm -f $NODE; mkfakebin
+PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
+grep -q -- '--es kind notice' $FB/calls && bad "u2: Hinweis trotz ausgeschalteter Grenze" || ok
+grep -q -- '--es limit unsupported' $FB/calls && ok || bad "u2: Status ohne limit unsupported [$(cat $FB/calls)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+# <<< v8
 # c4) Ladegrenze aus, Schalter steht noch auf 0 (z. B. nach Absturz) -> Start gibt das Laden frei
 : > $AKKU_SETTINGS; mkfake 4000000 4200000; echo 0 > $NODE; mkfakebin
 PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
@@ -189,6 +265,9 @@ mkfake 4300000 4200000
 # c5) stop.sh gibt das Laden frei (auch wenn die Anzeige schon steht)
 echo 0 > $NODE; AKKU_SYSROOT=$F sh $DIR/stop.sh >/dev/null 2>&1
 [ "$(cat $NODE)" = 1 ] && ok || bad "c5: stop.sh hat das Laden nicht freigegeben"
+# r4) v8: stop.sh gibt auch die Stock-Schalter frei
+mkrestrict 1 0; AKKU_SYSROOT=$F sh $DIR/stop.sh >/dev/null 2>&1
+[ "$(rst)" = "0/1000000" ] && ok || bad "r4: stop.sh hat die Stock-Schalter nicht freigegeben [$(rst)]"
 INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
 sleep 8
 dumpsys notification --noredact 2>/dev/null | grep -A40 "pkg=$AP " | grep -q -E "4[.,]31 V" && ok || bad "e: keine Status-Benachrichtigung der App mit den Werten dieses Laufs"
