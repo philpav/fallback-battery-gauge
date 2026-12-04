@@ -40,6 +40,40 @@ class UpdateTest {
 
     @Test fun warn_unknownReason_isLow() = assertEquals(Reason.LOW, (parseUpdate("warn", 15, 3713, null, "x", null, null) as Update.Warn).reason)
 
+    // v8: the charge limit cannot work on this device. A kind of its own, because app v7 ignores unknown kinds.
+    @Test fun notice_limitUnsupported() = assertEquals(
+        Update.Notice(NoticeReason.LIMIT_UNSUPPORTED, 95, 4420),
+        parseUpdate("notice", 95, 4420, null, "limit_unsupported", null, null),
+    )
+
+    @Test fun notice_limitFailed() = assertEquals(
+        Update.Notice(NoticeReason.LIMIT_FAILED, 90, 4337),
+        parseUpdate("notice", 90, 4337, null, "limit_failed", null, null),
+    )
+
+    // A wrong hint would be worse than none.
+    @Test fun notice_unknownReason_isNull() {
+        assertNull(parseUpdate("notice", 90, 4337, null, "x", null, null))
+        assertNull(parseUpdate("notice", 90, 4337, null, null, null, null))
+    }
+
+    @Test fun notice_iconKeepsTheNumber() =
+        assertEquals("95", iconText(Update.Notice(NoticeReason.LIMIT_UNSUPPORTED, 95, 4420)))
+
+    // v8: every status says whether the charge limit can work on this device.
+    @Test fun limitState_parse() {
+        assertEquals(LimitState.OK, parseLimitState("ok"))
+        assertEquals(LimitState.UNSUPPORTED, parseLimitState("unsupported"))
+        assertEquals(LimitState.FAILED, parseLimitState("failed"))
+        assertNull(parseLimitState(null)) // module v7 and older
+        assertNull(parseLimitState("x"))
+    }
+
+    // LimitStateStore writes name.lowercase(); that form must read back.
+    @Test fun limitState_storedFormReadsBack() {
+        for (s in LimitState.entries) assertEquals(s, parseLimitState(s.name.lowercase()))
+    }
+
     @Test fun cancel_ignoresExtras() = assertEquals(Update.Cancel, parseUpdate("cancel", -1, -1, null, null, "t", "x"))
 
     // Module v5 sends ready-made German texts: show them unchanged.

@@ -25,7 +25,13 @@
     <string name="warn_empty_noshutdown_text">自动关机已关闭 · %1$s · %2$s</string>
     <string name="warn_no_input_title">未在充电：请重新插拔充电线</string>
     <string name="warn_no_input_text">已检测到充电线，但没有电流 · %1$s · %2$s</string>
+    <string name="notice_limit_unsupported_title">此设备不支持充电上限</string>
+    <string name="notice_limit_unsupported_text">内核没有充电开关，电池会充满 · %1$s</string>
+    <string name="notice_limit_failed_title">充电上限无效：充电没有停止</string>
+    <string name="notice_limit_failed_text">重新开启之前，充电上限保持关闭 · %1$s</string>
     <string name="settings_charge_limit">充电上限</string>
+    <string name="settings_charge_limit_unsupported">此设备不可用：内核没有充电开关。</string>
+    <string name="settings_charge_limit_failed">在此设备上没有生效：充电没有停止。如需重试，请先关闭再重新开启。</string>
     <string name="settings_charge_limit_at">停止充电于</string>
     <string name="settings_shutdown">电量耗尽时关机</string>
     <string name="settings_shutdown_at">关机电压</string>

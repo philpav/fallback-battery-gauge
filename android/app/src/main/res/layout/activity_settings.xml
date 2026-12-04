@@ -18,6 +18,15 @@
             android:text="@string/settings_charge_limit"
             android:textAppearance="?android:attr/textAppearanceMedium" />
 
+        <!-- v8: shown when the script reports that the charge limit cannot work on this device -->
+        <TextView
+            android:id="@+id/charge_limit_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:textColor="?android:attr/colorError"
+            android:visibility="gone" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

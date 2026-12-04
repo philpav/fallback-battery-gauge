@@ -24,7 +24,13 @@
     <string name="warn_empty_noshutdown_text">Automatisches Herunterfahren ist aus · %1$s · %2$s</string>
     <string name="warn_no_input_title">Laden funktioniert nicht: Kabel neu anstecken</string>
     <string name="warn_no_input_text">Kabel erkannt, aber es fließt kein Strom · %1$s · %2$s</string>
+    <string name="notice_limit_unsupported_title">Ladegrenze auf diesem Gerät nicht verfügbar</string>
+    <string name="notice_limit_unsupported_text">Dem Kernel fehlt der Ladeschalter, der Akku lädt bis voll · %1$s</string>
+    <string name="notice_limit_failed_title">Ladegrenze wirkt nicht: Laden wurde nicht angehalten</string>
+    <string name="notice_limit_failed_text">Sie bleibt aus, bis du sie neu einschaltest · %1$s</string>
     <string name="settings_charge_limit">Ladegrenze</string>
+    <string name="settings_charge_limit_unsupported">Auf diesem Gerät nicht verfügbar: Dem Kernel fehlt der Ladeschalter.</string>
+    <string name="settings_charge_limit_failed">Hat auf diesem Gerät nicht gewirkt: Das Laden wurde nicht angehalten. Zum erneuten Versuch aus- und wieder einschalten.</string>
     <string name="settings_charge_limit_at">Laden anhalten bei</string>
     <string name="settings_shutdown">Bei leerem Akku herunterfahren</string>
     <string name="settings_shutdown_at">Herunterfahren bei</string>

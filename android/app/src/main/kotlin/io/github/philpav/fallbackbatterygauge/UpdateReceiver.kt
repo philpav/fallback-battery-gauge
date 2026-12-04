@@ -10,8 +10,11 @@ import android.content.Intent
  */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val kind = intent.getStringExtra("kind")
+        // v8: remember whether the charge limit can work on this device, for the hint on the settings screen.
+        if (kind == "status") LimitStateStore.write(context, parseLimitState(intent.getStringExtra("limit")))
         val update = parseUpdate(
-            intent.getStringExtra("kind"),
+            kind,
             intent.getIntExtra("pct", -1),
             intent.getIntExtra("mv", -1),
             intent.getStringExtra("cable"),

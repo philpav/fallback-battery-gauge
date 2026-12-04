@@ -4,6 +4,34 @@ All notable changes to this module are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions are the module's `versionCode`.
 
+## [8] - 2026-12-05
+
+### Added
+- Charge limit on kernels without the LineageOS switch: the module now also
+  uses `restrict_chg` and `restrict_cur` of the Qualcomm charger driver, which
+  Motorola's stock kernel has. Both variants set the charger firmware's
+  charge current to zero. The module detects the variant at start. With the
+  limit off it never writes the stock switches unless they were left paused.
+- Self-check: after pausing, the module checks that the battery really stops
+  charging. If more than 200 mA still flow into the battery in two readings
+  in a row, or the switch cannot be set twice in a row, it enables charging
+  again and turns the limit off until it is switched off and on.
+- Hints (en/de/zh-CN): „Charge limit not available on this device“ when the
+  kernel has no charging switch, and „Charge limit not working: charging did
+  not stop“ when the self-check fails. They appear as a notification with
+  sound while the limit is on, and on the settings screen under the switch.
+- The installer prints which charging switch it found.
+
+### Changed
+- Protocol: every status carries `--es limit ok|unsupported|failed`; hints
+  use the new kind `notice` (`--es reason limit_unsupported|limit_failed`).
+- `guard.sh` takes the switch variant:
+  `guard.sh <variant> <dir> <pidfile> [restrict_cur]`.
+
+### Compatibility
+- App v7 ignores the new hints, and module v7 with app v8 shows none: update
+  the module and the app together.
+
 ## [7] - 2026-12-01
 
 ### Added

@@ -75,3 +75,25 @@ object SettingsStore {
         }
     }
 }
+
+/**
+ * The script's last word on whether the charge limit can work on this device (v8). The file lives
+ * next to settings.conf in device-protected storage; the script does not read it.
+ */
+object LimitStateStore {
+    private fun file(ctx: Context) = File(ctx.createDeviceProtectedStorageContext().filesDir, "limit.state")
+
+    fun read(ctx: Context): LimitState? = parseLimitState(runCatching { file(ctx).readText().trim() }.getOrNull())
+
+    /** `null` (module v7 and older do not say) removes the file. Writes only on a change: this runs every minute. */
+    fun write(ctx: Context, state: LimitState?) {
+        val f = file(ctx)
+        if (state == null) {
+            f.delete()
+            return
+        }
+        if (read(ctx) == state) return
+        f.parentFile?.mkdirs()
+        f.writeText(state.name.lowercase())
+    }
+}

@@ -6,6 +6,12 @@ enum class Cable { NONE, CHARGING, IDLE, LIMIT }
 /** Why the script warns. */
 enum class Reason { LOW, EMPTY, EMPTY_NOSHUTDOWN, NO_INPUT }
 
+/** What the script points out without the battery being low (v8). */
+enum class NoticeReason { LIMIT_UNSUPPORTED, LIMIT_FAILED }
+
+/** Whether the charge limit can work on this device; the script says so in every status (v8). */
+enum class LimitState { OK, UNSUPPORTED, FAILED }
+
 /** Short advice shown in the status title. */
 enum class Verdict { NO_NEED, SOON, NOW }
 
@@ -17,6 +23,9 @@ sealed interface Update {
     }
 
     data class Warn(val reason: Reason, val pct: Int, val mv: Int) : Update
+
+    /** A hint that alerts like a warning, for example that the charge limit cannot work here (v8). */
+    data class Notice(val reason: NoticeReason, val pct: Int, val mv: Int) : Update
 
     data object Cancel : Update
 
@@ -36,6 +45,8 @@ fun parseUpdate(kind: String?, pct: Int, mv: Int, cable: String?, reason: String
             kind == "status" -> Update.Status(pct, mv, parseCable(cable))
             else -> Update.Warn(parseReason(reason), pct, mv)
         }
+        // v8. An unknown reason is ignored: a wrong hint would be worse than none.
+        "notice" -> parseNoticeReason(reason)?.let { Update.Notice(it, pct, mv) }
         else -> null
     }
 
@@ -53,6 +64,20 @@ private fun parseReason(reason: String?): Reason = when (reason) {
     else -> Reason.LOW
 }
 
+private fun parseNoticeReason(reason: String?): NoticeReason? = when (reason) {
+    "limit_unsupported" -> NoticeReason.LIMIT_UNSUPPORTED
+    "limit_failed" -> NoticeReason.LIMIT_FAILED
+    else -> null
+}
+
+/** `null` for a missing or unknown value: module v7 and older do not send it. */
+fun parseLimitState(limit: String?): LimitState? = when (limit) {
+    "ok" -> LimitState.OK
+    "unsupported" -> LimitState.UNSUPPORTED
+    "failed" -> LimitState.FAILED
+    else -> null
+}
+
 fun verdict(pct: Int): Verdict = when {
     pct >= 40 -> Verdict.NO_NEED
     pct >= 20 -> Verdict.SOON
@@ -63,6 +88,7 @@ fun verdict(pct: Int): Verdict = when {
 fun iconText(update: Update): String = when (update) {
     is Update.Status -> if (update.failed) "?" else iconText(update.pct)
     is Update.Warn -> iconText(update.pct)
+    is Update.Notice -> iconText(update.pct)
     is Update.Legacy -> iconText(update.pct)
     Update.Cancel -> ""
 }

@@ -12,6 +12,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.Spinner
 import android.widget.Switch
+import android.widget.TextView
 import android.provider.Settings as SystemSettings
 
 /** The app's only screen (opened from the app icon): charge limit, shutdown and language. */
@@ -63,6 +64,23 @@ class SettingsActivity : Activity() {
         shutdownAt.onItemSelectedListener = onSelected { save(settings.copy(shutdownMv = SHUTDOWN_OPTIONS_MV[it])) }
 
         findViewById<Button>(R.id.language).setOnClickListener { openLanguageSettings() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // v8: the script reports every minute whether the charge limit can work on this device.
+        val hint = findViewById<TextView>(R.id.charge_limit_hint)
+        val text = when (LimitStateStore.read(this)) {
+            LimitState.UNSUPPORTED -> R.string.settings_charge_limit_unsupported
+            LimitState.FAILED -> R.string.settings_charge_limit_failed
+            LimitState.OK, null -> null
+        }
+        if (text == null) {
+            hint.visibility = View.GONE
+        } else {
+            hint.setText(text)
+            hint.visibility = View.VISIBLE
+        }
     }
 
     private fun save(s: Settings) {

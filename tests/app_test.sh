@@ -75,6 +75,25 @@ st 35 3790 none
 [ "$(count)" = 1 ] && ok || bad "n2: $(count) Benachrichtigungen statt 1"
 rec | grep "NotificationRecord(" | grep " id=1 " | grep "channel=status_v2" | grep -q "importance=3" && ok || bad "n2: Status nicht still in status_v2"
 
+# h1/h2) v8: Hinweise zur Ladegrenze kommen als eigene Art "notice", mit Ton im Kanal warnings
+clear; send --es kind notice --es reason limit_unsupported --ei pct 95 --ei mv 4420
+seen "Charge limit not available on this device" && ok || bad "h1: Text limit_unsupported"
+rec | grep "NotificationRecord(" | grep " id=1 " | grep -q "channel=warnings" && ok || bad "h1: Hinweis nicht als ID 1 im Kanal warnings"
+send --es kind notice --es reason limit_failed --ei pct 90 --ei mv 4337
+seen "Charge limit not working: charging did not stop" && ok || bad "h2: Text limit_failed"
+# h3) unbekannter Grund -> ignoriert (lieber kein Hinweis als ein falscher)
+clear; send --es kind notice --es reason x --ei pct 90 --ei mv 4337
+[ "$(count)" = 0 ] && ok || bad "h3: unbekannter Hinweis wurde angezeigt"
+# h4) der Status meldet, ob die Ladegrenze auf dem Gerät geht; die App merkt es sich für die Einstellungen
+LS=/data/user_de/0/$P/files/limit.state
+send --es kind status --ei pct 35 --ei mv 3790 --es cable none --es limit unsupported
+[ "$(cat $LS 2>/dev/null)" = unsupported ] && ok || bad "h4: limit.state [$(cat $LS 2>/dev/null)]"
+send --es kind status --ei pct 35 --ei mv 3790 --es cable none --es limit failed
+[ "$(cat $LS 2>/dev/null)" = failed ] && ok || bad "h4: limit.state nach failed [$(cat $LS 2>/dev/null)]"
+# h5) Status ohne limit (Modul bis v7) -> unbekannt, kein veralteter Hinweis
+st 35 3790 none
+[ -e $LS ] && bad "h5: limit.state bleibt nach einem Status ohne limit" || ok
+
 # v) Nachricht eines v5-Moduls (fertige Texte) wird unverändert gezeigt
 clear; send --es kind status --ei pct 35 --es title "LEGACY 35" --es text x
 seen "LEGACY 35" && ok || bad "v: v5-Nachricht nicht angezeigt"
@@ -98,9 +117,15 @@ st 35 3790 none; wn low 15 3713; clear
 
 # s) App-Symbol: Launcher-Eintrag öffnet die Einstellungen
 cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>/dev/null | grep -q "$P" && ok || bad "s: kein App-Symbol (Launcher)"
+# h6) v8: steht fest, dass die Ladegrenze hier nicht geht, zeigen die Einstellungen das unter dem Schalter
+send --es kind status --ei pct 35 --ei mv 3790 --es cable none --es limit unsupported
 am start -W -n $P/.SettingsActivity >/dev/null 2>&1; sleep 2
 dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|ResumedActivity" | grep -q "$P/.SettingsActivity" && ok || bad "s: Einstellungen nicht im Vordergrund (Display entsperrt?)"
+UI=/data/local/tmp/akku_ui.xml; rm -f $UI; uiautomator dump $UI >/dev/null 2>&1
+grep -q "Not available on this device: the kernel has no charging switch." $UI 2>/dev/null && ok || bad "h6: Hinweis fehlt in den Einstellungen"
+rm -f $UI
 input keyevent KEYCODE_BACK
+clear
 
 lang "$PREV"
 [ $WAS = 1 ] && sh $D/start.sh >/dev/null 2>&1
