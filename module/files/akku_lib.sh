@@ -114,6 +114,92 @@ charge_set() {    # <schalter> <0|1> – schreiben und zurücklesen; Exit 0 nur,
   [ "$(cat "$1" 2>/dev/null)" = "$2" ]
 }
 
+# --- Ladeschalter in zwei Varianten (v8). <Q> ist der Ordner .../class/qcom-battery ---
+# lineage:  <Q>/charging_enabled, eine Ergänzung von LineageOS im Ladetreiber: 0 hält an, 1 gibt frei.
+# restrict: <Q>/restrict_chg und <Q>/restrict_cur, die es auch in Motorolas Stock-Kernel gibt.
+#           Angehalten = restrict_chg 1 und restrict_cur 0. Das ist dieselbe Firmware-Funktion (Ladestrom 0),
+#           die der LineageOS-Schalter intern benutzt.
+# none:     keiner von beiden, die Ladegrenze ist auf diesem Gerät nicht verfügbar.
+RESTRICT_CUR_DEFAULT="${RESTRICT_CUR_DEFAULT:-1000000}"   # Standard des Treibers in µA (DEFAULT_RESTRICT_FCC_UA)
+
+limit_backend() { # <Q> -> lineage | restrict | none
+  if [ -e "$1/charging_enabled" ]; then echo lineage
+  elif [ -e "$1/restrict_chg" ] && [ -e "$1/restrict_cur" ]; then echo restrict
+  else echo none; fi
+}
+
+limit_paused() {  # <variante> <Q> – Exit 0 nur, wenn der Schalter das Laden anhält (ein Lesefehler zählt nicht)
+  case "$1" in
+    lineage)  [ "$(cat "$2/charging_enabled" 2>/dev/null)" = 0 ] ;;
+    restrict) [ "$(cat "$2/restrict_chg" 2>/dev/null)" = 1 ] && [ "$(cat "$2/restrict_cur" 2>/dev/null)" = 0 ] ;;
+    *) return 1 ;;
+  esac
+}
+
+limit_enabled() { # <variante> <Q> – Exit 0 nur bei lesbar freiem Laden (ein Lesefehler zählt nicht)
+  local c
+  case "$1" in
+    lineage)  [ "$(cat "$2/charging_enabled" 2>/dev/null)" = 1 ] ;;
+    restrict)
+      c=$(cat "$2/restrict_chg" 2>/dev/null)
+      [ "$c" = 0 ] && return 0
+      [ "$c" = 1 ] || return 1
+      # eine fremde Einschränkung auf einen Strom über 0 lässt das Laden zu
+      c=$(cat "$2/restrict_cur" 2>/dev/null)
+      is_num "$c" && [ "$c" -gt 0 ] ;;
+    *) return 1 ;;
+  esac
+}
+
+limit_pause() {   # <variante> <Q> – Exit 0 nur, wenn das Laden danach angehalten ist
+  case "$1" in
+    lineage)  charge_set "$2/charging_enabled" 0 ;;
+    restrict)
+      { echo 0 > "$2/restrict_cur"; } 2>/dev/null
+      { echo 1 > "$2/restrict_chg"; } 2>/dev/null
+      limit_paused restrict "$2" ;;
+    *) return 1 ;;
+  esac
+}
+
+limit_release() { # <variante> <Q> [restrict_cur µA] – Exit 0 nur, wenn das Laden danach frei ist
+  case "$1" in
+    lineage)  charge_set "$2/charging_enabled" 1 ;;
+    restrict)
+      { echo 0 > "$2/restrict_chg"; } 2>/dev/null
+      # Der Treiber lehnt Werte über der Thermik-Grenze ab; dann bleibt restrict_cur stehen, das Laden ist trotzdem frei.
+      { echo "${3:-$RESTRICT_CUR_DEFAULT}" > "$2/restrict_cur"; } 2>/dev/null
+      limit_enabled restrict "$2" ;;
+    *) return 1 ;;
+  esac
+}
+
+limit_reset() {   # <variante> <Q> [restrict_cur µA] – beim Start, am Ende, in stop.sh und beim Booten
+  case "$1" in
+    lineage)  charge_set "$2/charging_enabled" 1 ;;
+    # Die Stock-Schalter gehören dem ROM: nur anfassen, wenn der Zustand "angehalten" wirklich vorliegt
+    restrict) if limit_paused restrict "$2"; then limit_release restrict "$2" "$3"; fi ;;
+    *) return 0 ;;
+  esac
+}
+
+restrict_cur_prev() { # <Q> -> Wert von restrict_cur vor dem Anhalten, wenn er über 0 liegt, sonst der Standard
+  local v
+  v=$(cat "$1/restrict_cur" 2>/dev/null)
+  if is_num "$v" && [ "$v" -gt 0 ]; then echo "$v"; else echo "$RESTRICT_CUR_DEFAULT"; fi
+}
+
+ineffective_count() { # <bisher> <akkustrom mA, negativ = lädt> -> Messungen in Folge mit mehr als 200 mA Ladestrom
+  # Wirkprüfung (v8): Hat das Skript angehalten und der Akku wird trotzdem weiter geladen, wirkt der Schalter nicht.
+  if [ "$2" -lt -200 ]; then echo $(( $1 + 1 )); else echo 0; fi
+}
+
+limit_state() {   # <variante> <fehlgeschlagen 0|1> -> ok | unsupported | failed (Gerätezustand für die App)
+  if [ "$1" = none ]; then echo unsupported
+  elif [ "$2" = 1 ]; then echo failed
+  else echo ok; fi
+}
+
 guard_running() { # <pid-datei> – Exit 0 nur, wenn die PID darin wirklich der Wächter ist
   proc_is "$1" "guard.sh"
 }

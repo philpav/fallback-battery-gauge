@@ -141,4 +141,99 @@ assert_eq 0 "$(noinput_count 4 1 -17 0 4399)" "noinput fast voll (Over voltage) 
 assert_eq 0 "$(noinput_count 4 1 -17 0 4200)" "noinput ab 4,20 V zählt nicht"
 assert_eq 5 "$(noinput_count 4 1 -17 0 4199)" "noinput knapp unter 4,20 V zählt"
 
+# --- Schalter-Schicht (v8): zwei Varianten des Ladeschalters ---
+# lineage = charging_enabled (LineageOS), restrict = restrict_chg + restrict_cur (Stock-Kernel), none = keiner
+QD="${TMPDIR:-/data/local/tmp}/akku_qb_test.$$"
+mkq() {  # <lineage|restrict|none> – frischer Ordner mit den Schaltern der Variante
+  rm -rf "$QD"; mkdir -p "$QD"
+  case $1 in
+    lineage) echo 1 > "$QD/charging_enabled" ;;
+    restrict) echo 0 > "$QD/restrict_chg"; echo 1000000 > "$QD/restrict_cur" ;;
+  esac
+}
+rq() { cat "$QD/$1" 2>/dev/null; }
+
+mkq lineage;  assert_eq lineage  "$(limit_backend "$QD")" "backend lineage"
+mkq restrict; assert_eq restrict "$(limit_backend "$QD")" "backend restrict"
+mkq none;     assert_eq none     "$(limit_backend "$QD")" "backend none"
+# beide vorhanden: der bewährte LineageOS-Schalter gewinnt
+mkq restrict; echo 1 > "$QD/charging_enabled"; assert_eq lineage "$(limit_backend "$QD")" "backend beide -> lineage"
+# nur einer der beiden Stock-Schalter reicht nicht
+mkq restrict; rm -f "$QD/restrict_cur"; assert_eq none "$(limit_backend "$QD")" "backend nur restrict_chg"
+
+# lineage: anhalten, Zustand, freigeben
+mkq lineage
+limit_enabled lineage "$QD"; assert_eq 0 $? "lineage frei"
+limit_paused lineage "$QD";  assert_eq 1 $? "lineage nicht angehalten"
+limit_pause lineage "$QD";   assert_eq 0 $? "lineage pause Exit"
+assert_eq 0 "$(rq charging_enabled)" "lineage pause Wert"
+limit_paused lineage "$QD";  assert_eq 0 $? "lineage angehalten"
+limit_enabled lineage "$QD"; assert_eq 1 $? "lineage angehalten ist nicht frei"
+limit_release lineage "$QD"; assert_eq 0 $? "lineage release Exit"
+assert_eq 1 "$(rq charging_enabled)" "lineage release Wert"
+
+# restrict: angehalten = restrict_cur 0 und restrict_chg 1
+mkq restrict
+limit_enabled restrict "$QD"; assert_eq 0 $? "restrict frei"
+limit_paused restrict "$QD";  assert_eq 1 $? "restrict nicht angehalten"
+limit_pause restrict "$QD";   assert_eq 0 $? "restrict pause Exit"
+assert_eq "1/0" "$(rq restrict_chg)/$(rq restrict_cur)" "restrict pause Werte"
+limit_paused restrict "$QD";  assert_eq 0 $? "restrict angehalten"
+limit_enabled restrict "$QD"; assert_eq 1 $? "restrict angehalten ist nicht frei"
+# freigeben: restrict_chg 0, restrict_cur auf den gemerkten Wert, sonst Standard des Treibers
+limit_release restrict "$QD" 1500000; assert_eq 0 $? "restrict release Exit"
+assert_eq "0/1500000" "$(rq restrict_chg)/$(rq restrict_cur)" "restrict release gemerkter Wert"
+limit_pause restrict "$QD"; limit_release restrict "$QD"
+assert_eq "0/1000000" "$(rq restrict_chg)/$(rq restrict_cur)" "restrict release Standard"
+# fremde Einschränkung (0,5 A): gilt als frei, nicht als angehalten
+echo 1 > "$QD/restrict_chg"; echo 500000 > "$QD/restrict_cur"
+limit_paused restrict "$QD";  assert_eq 1 $? "restrict fremde Einschränkung nicht angehalten"
+limit_enabled restrict "$QD"; assert_eq 0 $? "restrict fremde Einschränkung ist frei"
+# restrict_cur_prev: der Wert, der beim Freigeben zurückgeschrieben wird
+assert_eq 500000  "$(restrict_cur_prev "$QD")" "cur_prev Wert"
+echo 0 > "$QD/restrict_cur";  assert_eq 1000000 "$(restrict_cur_prev "$QD")" "cur_prev 0 -> Standard"
+echo x > "$QD/restrict_cur";  assert_eq 1000000 "$(restrict_cur_prev "$QD")" "cur_prev Unsinn -> Standard"
+rm -f "$QD/restrict_cur";     assert_eq 1000000 "$(restrict_cur_prev "$QD")" "cur_prev fehlt -> Standard"
+
+# Lesefehler gilt nie als frei (der Wächter darf dann nicht enden) und nie als angehalten
+mkq none
+limit_enabled lineage "$QD";  assert_eq 1 $? "lineage Lesefehler nicht frei"
+limit_paused lineage "$QD";   assert_eq 1 $? "lineage Lesefehler nicht angehalten"
+limit_enabled restrict "$QD"; assert_eq 1 $? "restrict Lesefehler nicht frei"
+limit_paused restrict "$QD";  assert_eq 1 $? "restrict Lesefehler nicht angehalten"
+limit_pause lineage "$QD/nicht/da";    assert_eq 1 $? "pause unmöglich"
+limit_release restrict "$QD/nicht/da"; assert_eq 1 $? "release unmöglich"
+limit_pause none "$QD";                assert_eq 1 $? "pause ohne Schalter"
+limit_enabled none "$QD";              assert_eq 1 $? "ohne Schalter nie frei gemeldet"
+
+# limit_reset (Start, Ende, stop.sh, Booten): lineage schreibt immer 1
+mkq lineage; echo 0 > "$QD/charging_enabled"
+limit_reset lineage "$QD"; assert_eq 0 $? "reset lineage Exit"
+assert_eq 1 "$(rq charging_enabled)" "reset lineage gibt frei"
+# restrict gibt nur frei, wenn der Zustand "angehalten" vorliegt
+mkq restrict; limit_pause restrict "$QD"
+limit_reset restrict "$QD"; assert_eq 0 $? "reset restrict Exit"
+assert_eq "0/1000000" "$(rq restrict_chg)/$(rq restrict_cur)" "reset restrict gibt frei"
+# Grenze aus, fremde Einschränkung: nichts anfassen
+echo 1 > "$QD/restrict_chg"; echo 500000 > "$QD/restrict_cur"
+limit_reset restrict "$QD"; assert_eq 0 $? "reset restrict fremd Exit"
+assert_eq "1/500000" "$(rq restrict_chg)/$(rq restrict_cur)" "reset restrict lässt Fremdes stehen"
+limit_reset none "$QD"; assert_eq 0 $? "reset ohne Schalter"
+rm -rf "$QD"
+
+# ineffective_count (Wirkprüfung): angehalten, aber es fließen weiter mehr als 200 mA in den Akku.
+# Roh-Vorzeichen des PMIC: negativ = lädt (Messprotokoll 03.12.: -2,6 A beim Laden, +0,2 A beim Entladen)
+assert_eq 1 "$(ineffective_count 0 -2600)" "ineffective lädt weiter"
+assert_eq 2 "$(ineffective_count 1 -201)"  "ineffective 201 mA zählt"
+assert_eq 0 "$(ineffective_count 1 -200)"  "ineffective 200 mA zählt nicht"
+assert_eq 0 "$(ineffective_count 1 0)"     "ineffective kein Strom"
+assert_eq 0 "$(ineffective_count 1 660)"   "ineffective Akku stützt die Last (30.11. 22:43)"
+
+# limit_state: Gerätezustand für die App
+assert_eq ok          "$(limit_state lineage 0)"  "state lineage"
+assert_eq ok          "$(limit_state restrict 0)" "state restrict"
+assert_eq unsupported "$(limit_state none 0)"     "state none"
+assert_eq failed      "$(limit_state restrict 1)" "state failed"
+
+
 if [ $fail -eq 0 ]; then echo "PASS $pass"; exit 0; else echo "FAILED $fail, PASS $pass"; exit 1; fi
