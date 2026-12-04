@@ -25,6 +25,13 @@ versions are the module's `versionCode`.
 - App v6 shows the new warning as „almost empty“: update the module and the
   app together.
 
+### Known limitations
+- The charge limit does not work on Motorola's stock ROM (found on
+  2026-12-04, Android 16, `W1TRS36H.56-13-1-5`). Its kernel lacks the switch
+  `/sys/class/qcom-battery/charging_enabled`, which LineageOS-based ROMs such
+  as EvolutionX have. The setting then has no effect. The display, the
+  warnings and the shutdown work on the stock ROM.
+
 ## [6] - 2026-11-30
 
 ### Added

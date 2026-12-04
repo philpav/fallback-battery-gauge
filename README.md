@@ -54,7 +54,9 @@ module turns them into a usable estimate.
   - First a warning, one minute later `svc power shutdown`.
   - Plugging in a charger that actually charges cancels it.
 - **Charge limit** (off by default): stops charging at about 80, 85, 90 or
-  95 % and resumes 100 mV below. See [Settings](#settings).
+  95 % and resumes 100 mV below. See [Settings](#settings). It needs a kernel
+  switch that LineageOS-based ROMs have and Motorola's stock ROM does not
+  (see [Supported devices](#supported-devices)).
 - **Log**: one CSV line per reading in `/data/local/tmp/akkuanzeige/log.csv`.
 - **Self-retirement**: when Android reports real battery readings again (for
   example after a readable battery is fitted), the module removes its
@@ -199,14 +201,18 @@ You need `in_voltage_pm8550b_vbat_sns_qbg_input`,
 `in_current_pm8550b_ichg_fb_input` and `in_current_pm8550b_iin_fb_input`.
 Without them the installation stops with „Unsupported device“.
 
-- **Tested:** Motorola Edge+ 2023 (XT2301-1, `rtwo`) on EvolutionX
-  (Android 17), with an aftermarket „PC51“ battery.
+- **Tested:** Motorola Edge+ 2023 (XT2301-1, `rtwo`) with an aftermarket
+  „PC51“ battery, on EvolutionX (Android 17, root: BakaSU) and on Motorola's
+  stock ROM (Android 16, `W1TRS36H.56-13-1-5`, root: KernelSU Next).
 - **Probably works, untested:** the same phone sold as Edge 40 Pro or
   moto X40 (Chinese model, 4600 mAh battery). The percentages then come from a
   different cell and are only approximate.
-- **Charge limit:** uses `/sys/class/qcom-battery/charging_enabled`, tested on
-  the Edge+ 2023 only. Without that switch the setting has no effect, and
-  `akkuanzeige.out` says `charge limit not supported on this device`.
+- **Charge limit:** uses `/sys/class/qcom-battery/charging_enabled`. LineageOS
+  added this switch to the charger driver, so LineageOS-based ROMs such as
+  EvolutionX have it. **Motorola's stock ROM does not.** There the charge
+  limit has no effect in version 7, and `akkuanzeige.out` says
+  `charge limit not supported on this device`. The display, the warnings and
+  the shutdown work on both.
 - Other phones need other channel names and, above all, their own voltage
   table (see [Adapting to another cell](#adapting-to-another-cell)).
 
@@ -520,6 +526,9 @@ Module and app share one version: the app reads it from
   little.
 - Wireless charging is treated as "no cable"; the charge limit does not act on
   it.
+- Version 7: the charge limit does not work on Motorola's stock ROM, because
+  its kernel lacks the charging switch (see
+  [Supported devices](#supported-devices)).
 - This is a stopgap until a battery the phone can read is fitted.
 
 ## Disclaimer
@@ -540,7 +549,9 @@ Ohne Modul läuft das Handy bis etwa 2,8 V und geht dann hart aus.
 
 Ein Tipp auf das App-Symbol öffnet die Einstellungen:
 - **Ladegrenze:** Standard aus. Sie hält das Laden bei etwa 80–95 % an und
-  lädt 100 mV darunter weiter.
+  lädt 100 mV darunter weiter. Auf Motorolas Stock-ROM wirkt sie in Version 7
+  nicht: Dem Kernel fehlt dort der Ladeschalter, den ROMs auf Basis von
+  LineageOS (zum Beispiel EvolutionX) mitbringen.
 - **Herunterfahren:** Standard an. Einstellbar von 3,30 bis 3,50 V,
   abschaltbar nach einer Rückfrage.
 - **Sprache:** Deutsch, Englisch oder vereinfachtes Chinesisch. Ohne eigene
@@ -550,7 +561,8 @@ Stirbt die Anzeige, während das Laden angehalten ist, gibt ein Wächter es
 innerhalb etwa einer Minute wieder frei. Hängt die Anzeige nur, dauert es etwa
 sechs Minuten.
 
-Getestet ist alles nur auf dem Motorola Edge+ 2023 (`rtwo`). Die Nutzung
+Getestet ist alles nur auf dem Motorola Edge+ 2023 (`rtwo`), unter EvolutionX
+und unter Motorolas Stock-ROM. Die Nutzung
 erfolgt auf eigene Gefahr.
 
 ## License
