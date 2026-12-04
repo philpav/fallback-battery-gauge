@@ -98,7 +98,7 @@
 - [ ] Test am Gerät beim Laden auf dem Stock-ROM: Anhalten stoppt den Ladestrom, Freigeben lässt ihn wieder fließen. Ergebnis in den CHANGELOG.
 - [ ] Nach dem Ja des Nutzers: `check-personal-data.sh`, Tag `v8` pushen, dann `main`.
 
-## Stand 05.12.2026, 00:50
+## Stand 05.12.2026, 00:35
 
 - Task 1 bis 4 sind erledigt. Mac: `akku_test.sh` 137, `guard_test.sh` 17, `check_customize.sh` 10, `check_meta.sh` 9. Handy (Stock-ROM): `akku_test.sh` 137, `guard_test.sh` 17, `akkuanzeige_test.sh` 63, `check_stop.sh` 2, `check_module.sh`. CI auf dem Zweig `feat/stock-charge-limit` grün, einschließlich der App.
 - Die App v8 aus der CI ist auf dem Handy installiert. Ohne Ton geprüft: `limit.state` folgt dem Status, die Einstellungen zeigen beide Hinweise und bei `ok` keinen.
