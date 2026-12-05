@@ -95,7 +95,7 @@
 ### Task 5: Doku, Version 8, Test beim Laden, Release
 
 - [x] README (en, zh-CN, Kurzfassung), CHANGELOG `[8]`, `module.prop`, `update.json`.
-- [ ] Test am Gerät beim Laden auf dem Stock-ROM: Anhalten stoppt den Ladestrom, Freigeben lässt ihn wieder fließen. Ergebnis in den CHANGELOG.
+- [x] Test am Gerät beim Laden auf dem Stock-ROM: Anhalten stoppt den Ladestrom, Freigeben lässt ihn wieder fließen. Ergebnis in den CHANGELOG.
 - [ ] Nach dem Ja des Nutzers: `check-personal-data.sh`, Tag `v8` pushen, dann `main`.
 
 ## Stand 05.12.2026, 00:35
@@ -107,4 +107,7 @@
 - Nachtrag 00:52: Test beim Laden auf dem Stock-ROM (inzwischen mit WildKernel r23, der Ladetreiber ist weiter der von Motorola). Anhalten wirkt: Der Strom in den Akku fiel innerhalb von 2 Sekunden von 2,0 A auf 0, das Handy lief über USB weiter, Status „Not charging“. Das Wiederanlaufen ließ sich nicht zeigen, weil der Ladechip bei 4,39 V von sich aus verweigert („Over voltage“). Es fehlt noch ein Durchlauf bei etwa 4,2 V.
 - Nachtrag 01:47: Modul v8 aus dem Zweig auf dem Handy installiert (`ksud module install`), die laufenden Skripte auf v8 getauscht. Der Installer meldet „Charge limit: stock charging switches found“. Ladegrenze aus, `limit.state` = `ok`. Eine unabhängige Prüfung des Zweigs läuft.
 - Warum das Wiederanlaufen um 00:52 nicht zu sehen war: Der Ladechip arbeitet mit FV = 4400 mV (`mmi_configure_charger`). Bei einer Ruhespannung um 4,39 V gilt der Akku nach einer Unterbrechung als voll („Over voltage“) und das Laden beginnt erst wieder, wenn die Spannung deutlich gesunken ist. Der Test braucht deshalb einen Akku um 80 % (etwa 4,18 V).
+- Nachtrag 05.12., 16:57: **Wiederanlaufen bestanden.** Grenze ≈80 %: Anhalten bei 4,18 V um 16:43 (2,5 A → 0). Kabel ab und wieder an: 2,5 A. Erneut angehalten bei 4,19 V um 16:52. Umgestellt auf ≈90 % bei steckendem Kabel: um 16:57 freigegeben, 3 s später 2,5 A. Messreihe im Arbeitsordner unter `Akkutausch-2026-11-28/messprotokoll/2026-12-05_ladegrenze-v8_*`.
+- Review-Befunde 2–5, 7, 8 und 10 behoben (Commit `a4c67e2`), 6 durch genauere Doku, 9 (Hinweis nur bis zum nächsten Status sichtbar) bleibt bekannt; die Zeile in den Einstellungen bleibt stehen.
+- Testläufe w2 und w3 schreiben jetzt in eine eigene `charging.test.log` statt in die echte.
 

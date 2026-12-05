@@ -33,6 +33,17 @@ versions are the module's `versionCode`.
   `guard.sh <variant> <dir> <pidfile> [restrict_cur]`. The v7 call
   `guard.sh <switch> <pidfile>` still works.
 
+### Tested
+- On the Edge+ 2023 with Motorola's stock ROM (Android 16, WildKernel r23 with
+  the stock charger driver), 2026-12-05: with the limit at ≈80 % the module
+  paused at 4.18 V and the battery current fell from 2.5 A to 0 while the
+  phone kept running from USB; after switching the limit to ≈90 % with the
+  cable still connected, it released and 2.5 A flowed again within 3 seconds.
+- Note for this battery: after a pause above about 4.25 V the charger itself
+  reports "Over voltage" and does not resume until the voltage drops or the
+  cable is reconnected. That is the charger's behaviour with the unreadable
+  fuel gauge, not the module's.
+
 ### Compatibility
 - App v7 ignores the new hints, and module v7 with app v8 shows none: update
   the module and the app together.
