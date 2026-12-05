@@ -103,3 +103,5 @@
 - Task 1 bis 4 sind erledigt. Mac: `akku_test.sh` 137, `guard_test.sh` 17, `check_customize.sh` 10, `check_meta.sh` 9. Handy (Stock-ROM): `akku_test.sh` 137, `guard_test.sh` 17, `akkuanzeige_test.sh` 63, `check_stop.sh` 2, `check_module.sh`. CI auf dem Zweig `feat/stock-charge-limit` grün, einschließlich der App.
 - Die App v8 aus der CI ist auf dem Handy installiert. Ohne Ton geprüft: `limit.state` folgt dem Status, die Einstellungen zeigen beide Hinweise und bei `ok` keinen.
 - Offen: `tests/app_test.sh` am Handy (spielt Warntöne, deshalb nachts nicht gelaufen), der Test beim Laden auf dem Stock-ROM (der Akku war voll) und das Release.
+- Nachtrag 00:44: Der komplette Gerätetest lief durch, auch `tests/app_test.sh` (40).
+- Nachtrag 00:52: Test beim Laden auf dem Stock-ROM (inzwischen mit WildKernel r23, der Ladetreiber ist weiter der von Motorola). Anhalten wirkt: Der Strom in den Akku fiel innerhalb von 2 Sekunden von 2,0 A auf 0, das Handy lief über USB weiter, Status „Not charging“. Das Wiederanlaufen ließ sich nicht zeigen, weil der Ladechip bei 4,39 V von sich aus verweigert („Over voltage“). Es fehlt noch ein Durchlauf bei etwa 4,2 V.
