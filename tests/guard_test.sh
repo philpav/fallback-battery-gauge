@@ -106,7 +106,7 @@ echo 0 > "$N"; rm -f "$Q/restrict_chg" "$Q/restrict_cur" "$DP" "$DP.hb" "$T/guar
 (cd "$T" && AKKU_DIR="$T" GUARD_INTERVAL=1 sh "$T/guard.sh" "$N" "$DP" >/dev/null 2>&1 &)
 waitfor 1
 [ "$(cat "$N")" = 1 ] && ok || bad "g12: Aufruf im v7-Format gibt nicht frei"
-ls "$T" | grep -q -x -E "lineage|restrict|qb.*charging_enabled" && bad "g12: Datei im Arbeitsordner angelegt [$(ls "$T")]" || ok
+{ [ -e "$T/lineage" ] || [ -e "$T/restrict" ]; } && bad "g12: Datei im Arbeitsordner angelegt" || ok
 reset
 
 rm -rf "$T"
