@@ -28,10 +28,10 @@
     <string name="notice_limit_unsupported_title">Charge limit not available on this device</string>
     <string name="notice_limit_unsupported_text">The kernel has no charging switch, the battery charges to full · %1$s</string>
     <string name="notice_limit_failed_title">Charge limit not working: charging did not stop</string>
-    <string name="notice_limit_failed_text">It stays off until you turn it on again · %1$s</string>
+    <string name="notice_limit_failed_text">It stays off. To retry, turn it off, wait a minute, turn it on · %1$s</string>
     <string name="settings_charge_limit">Charge limit</string>
     <string name="settings_charge_limit_unsupported">Not available on this device: the kernel has no charging switch.</string>
-    <string name="settings_charge_limit_failed">Did not work on this device: charging did not stop. Turn the limit off and on to try again.</string>
+    <string name="settings_charge_limit_failed">Did not work on this device: charging did not stop. To try again, turn the limit off, wait a minute, then turn it on.</string>
     <string name="settings_charge_limit_at">Stop charging at</string>
     <string name="settings_shutdown">Shut down when empty</string>
     <string name="settings_shutdown_at">Shut down at</string>

@@ -11,11 +11,15 @@ versions are the module's `versionCode`.
   uses `restrict_chg` and `restrict_cur` of the Qualcomm charger driver, which
   Motorola's stock kernel has. Both variants set the charger firmware's
   charge current to zero. The module detects the variant at start. With the
-  limit off it never writes the stock switches unless they were left paused.
+  limit off it writes the stock switches only to release them when they are
+  in the paused state (`restrict_chg` 1, `restrict_cur` 0), at start, stop and
+  boot.
 - Self-check: after pausing, the module checks that the battery really stops
   charging. If more than 200 mA still flow into the battery in two readings
   in a row, or the switch cannot be set twice in a row, it enables charging
-  again and turns the limit off until it is switched off and on.
+  again and turns the limit off until it is switched off, a minute passes,
+  and it is switched on again. If even releasing fails, it keeps retrying
+  every minute and starts the watchdog.
 - Hints (en/de/zh-CN): „Charge limit not available on this device“ when the
   kernel has no charging switch, and „Charge limit not working: charging did
   not stop“ when the self-check fails. They appear as a notification with
@@ -26,7 +30,8 @@ versions are the module's `versionCode`.
 - Protocol: every status carries `--es limit ok|unsupported|failed`; hints
   use the new kind `notice` (`--es reason limit_unsupported|limit_failed`).
 - `guard.sh` takes the switch variant:
-  `guard.sh <variant> <dir> <pidfile> [restrict_cur]`.
+  `guard.sh <variant> <dir> <pidfile> [restrict_cur]`. The v7 call
+  `guard.sh <switch> <pidfile>` still works.
 
 ### Compatibility
 - App v7 ignores the new hints, and module v7 with app v8 shows none: update

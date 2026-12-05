@@ -99,14 +99,19 @@ at start:
 | Motorola stock (since version 8) | `restrict_chg` and `restrict_cur` | `restrict_cur` = `0` and `restrict_chg` = `1` | `restrict_chg` = `0`, `restrict_cur` back to its previous value (driver default `1000000`) |
 
 Both set the charger firmware's charge current to zero; the LineageOS switch
-is a wrapper around the same two values. A restriction to a current above
-zero that something else has set is left alone.
+is a wrapper around the same two values. With the limit off, the script only
+touches the stock switches when they are in the paused state (`restrict_chg`
+`1` and `restrict_cur` `0`): then it releases them at start, stop and boot.
+It cannot tell whether it or another tool left them like that. A restriction
+to a current above zero is left alone while the limit is off; while the limit
+pauses and resumes, its `restrict_chg` flag is reset to `0`.
 
 **Self-check and hints (since version 8).** After pausing, the script checks
 that the battery really stops charging. If more than 200 mA still flow into
 the battery in two readings in a row, or the switch cannot be set twice in a
 row, it enables charging again and turns the limit off until you switch it
-off and on. The app then shows „Charge limit not working: charging did not
+off and on again. The script reads the settings once a minute, so wait a
+minute between off and on. The app then shows „Charge limit not working: charging did not
 stop“. If the kernel has neither switch, it shows „Charge limit not available
 on this device“. Both come as a notification with sound while the limit is
 on, and as a line under the switch on the settings screen.

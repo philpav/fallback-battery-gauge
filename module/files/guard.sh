@@ -11,12 +11,14 @@
 # die Live-Anzeige und Testläufe nicht.
 DIR="${AKKU_DIR:-/data/local/tmp/akkuanzeige}"
 . "$DIR/akku_lib.sh"
-Q="${2:-/sys/class/qcom-battery}"
-B="${1:-$(limit_backend "$Q")}"
-DPID="${3:-$DIR/pid}"
-RCUR="${4:-}"
-# ohne Ladeschalter gibt es nichts zu bewachen
-[ "$B" = none ] && exit 0
+case "${1:-}" in
+  */*)  # Aufruf im Format von v7: guard.sh <schalter> <pid-datei>, etwa von einer noch laufenden v7-Anzeige
+    Q="${1%/*}"; B=$(limit_backend "$Q"); DPID="${2:-$DIR/pid}"; RCUR="" ;;
+  *)
+    Q="${2:-/sys/class/qcom-battery}"; B="${1:-$(limit_backend "$Q")}"; DPID="${3:-$DIR/pid}"; RCUR="${4:-}" ;;
+esac
+# nur die bekannten Varianten; ohne Ladeschalter gibt es nichts zu bewachen
+case "$B" in lineage|restrict) ;; *) exit 0 ;; esac
 GPID="$DPID.guard"
 LOGF="$DIR/guard.log"   # eigene Datei: akkuanzeige.out wird bei jedem Start überschrieben
 guard_running "$GPID" && exit 0

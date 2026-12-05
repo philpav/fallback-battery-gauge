@@ -41,10 +41,10 @@ warn() {    # <reason low|empty|empty_noshutdown|no_input> <pct> <mv> – mit To
   app --es kind warn --es reason "$1" --ei pct "$2" --ei mv "$3"
   cmd vibrator_manager synced oneshot 800 >/dev/null 2>&1
 }
-notice() {  # <reason limit_unsupported|limit_failed> <pct> <mv> – Hinweis mit Ton und Vibration (v8)
+notice() {  # <reason limit_unsupported|limit_failed> <pct> <mv> – Hinweis mit Ton aus dem Kanal "Warnungen" (v8)
   # Eine eigene Art: die App v7 ignoriert unbekannte Arten, einen unbekannten Grund für warn zeigt sie als "fast leer".
+  # Ohne Vibration: mit der App v7 käme sonst eine Vibration ohne jede Meldung (Review 05.12.).
   app --es kind notice --es reason "$1" --ei pct "$2" --ei mv "$3"
-  cmd vibrator_manager synced oneshot 800 >/dev/null 2>&1
 }
 cancel() { app --es kind cancel; }
 val() { local v; v=$(rd "$1" | tr ' ' '_'); echo "${v:-?}"; }        # Wert oder "?"
@@ -138,14 +138,19 @@ while :; do
         if limit_pause "$BACKEND" "$QB"; then
           PAUSED=1; RFAIL=0; PFAIL=0; INEFF=0; echo "charge limit: paused at $OCV"
           start_guard
-        else
-          # nichts halb Gesetztes zurücklassen; nach 2 Versuchen in Folge gilt der Schalter als unbrauchbar
-          limit_release "$BACKEND" "$QB" "$RCUR"
+        elif limit_release "$BACKEND" "$QB" "$RCUR"; then
+          # nichts halb Gesetztes zurückgelassen; nach 2 Versuchen in Folge gilt der Schalter als unbrauchbar
           PFAIL=$(( PFAIL + 1 ))
           if [ $PFAIL -ge 2 ]; then
             LFAIL=1; echo "charge limit: switch cannot be set, limit disabled"
             echo "$(date '+%Y-%m-%d %H:%M:%S') limit failed: switch cannot be set, $(charge_diag) ocv=$OCV" >> "$CHLOG"
           fi
+        else
+          # Weder Anhalten noch Freigeben gelingt: der Zustand ist unklar. Sofort aufgeben, als angehalten führen,
+          # damit jede Runde weiter freizugeben versucht, und einen Wächter starten (Review 05.12.).
+          LFAIL=1; PAUSED=1; RFAIL=1; echo "charge limit: switch cannot be set or released, limit disabled"
+          echo "$(date '+%Y-%m-%d %H:%M:%S') limit failed: switch cannot be set or released, $(charge_diag) ocv=$OCV" >> "$CHLOG"
+          start_guard
         fi ;;
       resume)
         if limit_release "$BACKEND" "$QB" "$RCUR"; then PAUSED=0; RFAIL=0; echo "charge limit: resumed at ${OCV:-?}"

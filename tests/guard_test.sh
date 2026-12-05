@@ -99,5 +99,15 @@ AKKU_DIR="$T" GUARD_INTERVAL=1 sh "$T/guard.sh" restrict "$Q" "$DP" >/dev/null 2
 waitr "0/1000000"
 [ "$(rstate)" = "0/1000000" ] && ok || bad "g11: Standard nicht gesetzt [$(rstate)]"
 
+reset
+# g12) Review-Befund 4: ein Wächter-Aufruf im alten Format von v7 (guard.sh <schalter> <pid-datei>), etwa von einer
+#      noch laufenden v7-Anzeige nach dem Austausch der Skripte -> trotzdem freigeben, keine Datei im Arbeitsordner anlegen
+echo 0 > "$N"; rm -f "$Q/restrict_chg" "$Q/restrict_cur" "$DP" "$DP.hb" "$T/guard.log"
+(cd "$T" && AKKU_DIR="$T" GUARD_INTERVAL=1 sh "$T/guard.sh" "$N" "$DP" >/dev/null 2>&1 &)
+waitfor 1
+[ "$(cat "$N")" = 1 ] && ok || bad "g12: Aufruf im v7-Format gibt nicht frei"
+ls "$T" | grep -q -x -E "lineage|restrict|qb.*charging_enabled" && bad "g12: Datei im Arbeitsordner angelegt [$(ls "$T")]" || ok
+reset
+
 rm -rf "$T"
 if [ $fail -eq 0 ]; then echo "PASS $pass"; exit 0; else echo "FAILED $fail, PASS $pass"; exit 1; fi

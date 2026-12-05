@@ -27,10 +27,10 @@
     <string name="notice_limit_unsupported_title">Ladegrenze auf diesem Gerät nicht verfügbar</string>
     <string name="notice_limit_unsupported_text">Dem Kernel fehlt der Ladeschalter, der Akku lädt bis voll · %1$s</string>
     <string name="notice_limit_failed_title">Ladegrenze wirkt nicht: Laden wurde nicht angehalten</string>
-    <string name="notice_limit_failed_text">Sie bleibt aus, bis du sie neu einschaltest · %1$s</string>
+    <string name="notice_limit_failed_text">Die Grenze bleibt aus. Neuer Versuch: ausschalten, eine Minute warten, einschalten · %1$s</string>
     <string name="settings_charge_limit">Ladegrenze</string>
     <string name="settings_charge_limit_unsupported">Auf diesem Gerät nicht verfügbar: Dem Kernel fehlt der Ladeschalter.</string>
-    <string name="settings_charge_limit_failed">Hat auf diesem Gerät nicht gewirkt: Das Laden wurde nicht angehalten. Zum erneuten Versuch aus- und wieder einschalten.</string>
+    <string name="settings_charge_limit_failed">Hat auf diesem Gerät nicht gewirkt: Das Laden wurde nicht angehalten. Für einen neuen Versuch die Grenze ausschalten, eine Minute warten und wieder einschalten.</string>
     <string name="settings_charge_limit_at">Laden anhalten bei</string>
     <string name="settings_shutdown">Bei leerem Akku herunterfahren</string>
     <string name="settings_shutdown_at">Herunterfahren bei</string>

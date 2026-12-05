@@ -212,13 +212,25 @@ printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS; sleep 
 [ "$(cat $NODE)" = 0 ] && ok || bad "w1b: nach Aus und Ein kein neuer Versuch [$(cat $DIR/out.test)]"
 grep -q -- '--es cable limit --es limit ok' $FB/calls && ok || bad "w1b: Status nicht wieder ok"
 pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test $CL; stopguards
-# w2) der Schalter lässt sich nicht setzen (hier: ein Ordner statt einer Datei) -> nach 2 Versuchen limit_failed
+# w2) der Schalter lässt sich weder setzen noch freigeben (hier: ein Ordner statt einer Datei) -> Review-Befund 5:
+#     sofort aufgeben, als angehalten führen, weiter freizugeben versuchen und einen Wächter starten
 printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
 mkfake 4350000 4200000 1 Charging 2000000; rm -f $NODE; mkdir $NODE; mkfakebin
-PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 6 sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1
-grep -q "charge limit: switch cannot be set, limit disabled" $DIR/out.test && ok || bad "w2: Ausgabe [$(cat $DIR/out.test)]"
+PATH=$FB:$PATH GUARD_INTERVAL=1 INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1 &
+sleep 4
+grep -q "charge limit: switch cannot be set or released, limit disabled" $DIR/out.test && ok || bad "w2: Ausgabe [$(cat $DIR/out.test)]"
 [ "$(grep -c -- '--es kind notice --es reason limit_failed' $FB/calls)" = 1 ] && ok || bad "w2: nicht genau ein Hinweis [$(grep -c -- 'kind notice' $FB/calls)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
+guard_running $DIR/pid.test.guard && ok || bad "w2: kein Wächter, obwohl das Freigeben scheiterte"
+[ "$(grep -c "charge limit: could not re-enable charging" $DIR/out.test)" -ge 1 ] && ok || bad "w2: kein weiterer Freigabe-Versuch [$(cat $DIR/out.test)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test; stopguards
+# w3) Anhalten scheitert, Freigeben gelingt (restrict_cur lässt sich nicht schreiben) -> nach 2 Versuchen limit_failed,
+#     das Laden bleibt frei
+printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
+mkfake 4350000 4200000 1 Charging 2000000; mkrestrict 0 1000000; rm -f $QB/restrict_cur; mkdir $QB/restrict_cur; mkfakebin
+PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 6 sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1
+grep -q "charge limit: switch cannot be set, limit disabled" $DIR/out.test && ok || bad "w3: Ausgabe [$(cat $DIR/out.test)]"
+[ "$(cat $QB/restrict_chg)" = 0 ] && ok || bad "w3: restrict_chg nicht frei [$(cat $QB/restrict_chg)]"
+pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test; rm -rf $QB/restrict_cur
 # u1) kein Ladeschalter (weder LineageOS noch Stock), Ladegrenze an -> genau ein Hinweis limit_unsupported,
 #     der Status meldet limit unsupported
 printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
@@ -227,6 +239,8 @@ PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 5 sh 
 [ "$(grep -c -- '--es kind notice --es reason limit_unsupported' $FB/calls)" = 1 ] && ok || bad "u1: nicht genau ein Hinweis [$(grep -c -- 'kind notice' $FB/calls)]"
 grep -q -- '--es cable charging --es limit unsupported' $FB/calls && ok || bad "u1: Status ohne limit unsupported [$(cat $FB/calls)]"
 grep -q "charge limit not supported on this device" $DIR/out.test && ok || bad "u1: Ausgabe [$(cat $DIR/out.test)]"
+# Review-Befund 8: ein Hinweis vibriert nicht (mit der App v7 käme sonst eine Vibration ohne Meldung)
+grep -q '^cmd vibrator' $FB/calls && bad "u1: Hinweis hat vibriert" || ok
 pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
 # u2) kein Ladeschalter, Ladegrenze aus -> kein Hinweis; der Status meldet trotzdem limit unsupported
 : > $AKKU_SETTINGS; mkfake 4000000 4200000; rm -f $NODE; mkfakebin
