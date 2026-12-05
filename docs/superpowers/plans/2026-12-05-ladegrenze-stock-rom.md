@@ -105,3 +105,6 @@
 - Offen: `tests/app_test.sh` am Handy (spielt Warntöne, deshalb nachts nicht gelaufen), der Test beim Laden auf dem Stock-ROM (der Akku war voll) und das Release.
 - Nachtrag 00:44: Der komplette Gerätetest lief durch, auch `tests/app_test.sh` (40).
 - Nachtrag 00:52: Test beim Laden auf dem Stock-ROM (inzwischen mit WildKernel r23, der Ladetreiber ist weiter der von Motorola). Anhalten wirkt: Der Strom in den Akku fiel innerhalb von 2 Sekunden von 2,0 A auf 0, das Handy lief über USB weiter, Status „Not charging“. Das Wiederanlaufen ließ sich nicht zeigen, weil der Ladechip bei 4,39 V von sich aus verweigert („Over voltage“). Es fehlt noch ein Durchlauf bei etwa 4,2 V.
+- Nachtrag 01:47: Modul v8 aus dem Zweig auf dem Handy installiert (`ksud module install`), die laufenden Skripte auf v8 getauscht. Der Installer meldet „Charge limit: stock charging switches found“. Ladegrenze aus, `limit.state` = `ok`. Eine unabhängige Prüfung des Zweigs läuft.
+- Warum das Wiederanlaufen um 00:52 nicht zu sehen war: Der Ladechip arbeitet mit FV = 4400 mV (`mmi_configure_charger`). Bei einer Ruhespannung um 4,39 V gilt der Akku nach einer Unterbrechung als voll („Over voltage“) und das Laden beginnt erst wieder, wenn die Spannung deutlich gesunken ist. Der Test braucht deshalb einen Akku um 80 % (etwa 4,18 V).
+
