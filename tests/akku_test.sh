@@ -88,25 +88,30 @@ assert_eq 1 "$(low_count 0 3400 0 3400)" "low_count Gleichheit zaehlt"
 assert_eq 0 "$(low_count 1 3401 0 3400)" "low_count wieder darueber"
 
 # settings_get (Nachtrag 30.11.): Einstellungen der App, streng geprüft; Ungültiges gilt als Standard
+# Seit v9 bekommt es den Inhalt statt der Datei: Alle Werte stammen so aus derselben Fassung, auch wenn die App gerade speichert
 SF="${TMPDIR:-/data/local/tmp}/akku_settings_test.$$"
 printf 'charge_limit_enabled=1\ncharge_limit_mv=4240\nshutdown_enabled=2\nshutdown_mv=abc\nx=9999\n' > "$SF"
-assert_eq 1    "$(settings_get "$SF" charge_limit_enabled 0 0 1)"    "settings gültig 0/1"
-assert_eq 4240 "$(settings_get "$SF" charge_limit_mv 4300 4000 4400)" "settings gültig mV"
-assert_eq 1    "$(settings_get "$SF" shutdown_enabled 1 0 1)"        "settings 2 ausserhalb -> Standard"
-assert_eq 3400 "$(settings_get "$SF" shutdown_mv 3400 3200 3600)"    "settings abc -> Standard"
-assert_eq 3400 "$(settings_get "$SF" fehlt 3400 3200 3600)"          "settings Schlüssel fehlt"
-assert_eq 4300 "$(settings_get "$SF" x 4300 4000 4400)"              "settings 9999 ausserhalb"
-assert_eq 4300 "$(settings_get "$SF.nicht-da" charge_limit_mv 4300 4000 4400)" "settings Datei fehlt"
+assert_eq 1    "$(settings_get "$(cat "$SF")" charge_limit_enabled 0 0 1)"    "settings gültig 0/1"
+assert_eq 4240 "$(settings_get "$(cat "$SF")" charge_limit_mv 4300 4000 4400)" "settings gültig mV"
+assert_eq 1    "$(settings_get "$(cat "$SF")" shutdown_enabled 1 0 1)"        "settings 2 ausserhalb -> Standard"
+assert_eq 3400 "$(settings_get "$(cat "$SF")" shutdown_mv 3400 3200 3600)"    "settings abc -> Standard"
+assert_eq 3400 "$(settings_get "$(cat "$SF")" fehlt 3400 3200 3600)"          "settings Schlüssel fehlt"
+assert_eq 4300 "$(settings_get "$(cat "$SF")" x 4300 4000 4400)"              "settings 9999 ausserhalb"
+assert_eq 4300 "$(settings_get "$(cat "$SF.nicht-da" 2>/dev/null)" charge_limit_mv 4300 4000 4400)" "settings Datei fehlt"
 # Review-Befund 2: führende Nullen sind ungültig ("01" darf das Herunterfahren nicht ausschalten,
 # "04300" wäre in dash/bash oktal)
 printf 'shutdown_enabled=01\ncharge_limit_enabled=00\ncharge_limit_mv=04300\n' > "$SF"
-assert_eq 1    "$(settings_get "$SF" shutdown_enabled 1 0 1)"        "settings 01 -> Standard"
-assert_eq 0    "$(settings_get "$SF" charge_limit_enabled 0 0 1)"    "settings 00 -> Standard"
-assert_eq 4300 "$(settings_get "$SF" charge_limit_mv 4300 4000 4400)" "settings 04300 -> Standard"
+assert_eq 1    "$(settings_get "$(cat "$SF")" shutdown_enabled 1 0 1)"        "settings 01 -> Standard"
+assert_eq 0    "$(settings_get "$(cat "$SF")" charge_limit_enabled 0 0 1)"    "settings 00 -> Standard"
+assert_eq 4300 "$(settings_get "$(cat "$SF")" charge_limit_mv 4300 4000 4400)" "settings 04300 -> Standard"
 printf 'shutdown_enabled=0\n' > "$SF"
-assert_eq 0    "$(settings_get "$SF" shutdown_enabled 1 0 1)"        "settings 0 bleibt 0"
+assert_eq 0    "$(settings_get "$(cat "$SF")" shutdown_enabled 1 0 1)"        "settings 0 bleibt 0"
 : > "$SF"
-assert_eq 1    "$(settings_get "$SF" shutdown_enabled 1 0 1)"        "settings leere Datei"
+assert_eq 1    "$(settings_get "$(cat "$SF")" shutdown_enabled 1 0 1)"        "settings leere Datei"
+printf 'x_saver_pct=45\nsaver_pct=25\nsaver_pct_alt=40\nsaver_pct=30\nextreme_pct=15\r\nende_pct=35' > "$SF"
+assert_eq 30   "$(settings_get "$(cat "$SF")" saver_pct 20 5 50)"             "settings nur der ganze Schlüssel, die letzte Zeile gilt"
+assert_eq 10   "$(settings_get "$(cat "$SF")" extreme_pct 10 5 50)"           "settings Zeilenende von Windows -> Standard"
+assert_eq 35   "$(settings_get "$(cat "$SF")" ende_pct 10 5 50)"              "settings letzte Zeile ohne Zeilenende"
 rm -f "$SF"
 
 # charge_action: Ladegrenze mit 100 mV Abstand; Kabel ab, Grenze aus oder OCV < 3700 geben das Laden frei
@@ -235,5 +240,23 @@ assert_eq ok          "$(limit_state restrict 0)" "state restrict"
 assert_eq unsupported "$(limit_state none 0)"     "state none"
 assert_eq failed      "$(limit_state restrict 1)" "state failed"
 
+# net_charging (v9): "lädt" heißt, dass netto Strom in den Akku fließt (ichg negativ), nicht nur, dass etwas hereinkommt.
+# Befund 20.12.: 447 mA Eingang, das Handy brauchte mehr, der Akku fiel am Kabel bis auf 2,65 V.
+nc() { if net_charging "$1" "$2" "$3"; then echo 1; else echo 0; fi; }
+assert_eq 1 "$(nc 1 447 -450)"   "net 447 mA herein, 450 mA in den Akku"
+assert_eq 1 "$(nc 1 447 -50)"    "net 50 mA zählt"
+assert_eq 0 "$(nc 1 447 -49)"    "net 49 mA zählt nicht"
+assert_eq 0 "$(nc 1 447 496)"    "net entlädt trotz Kabel (20.12.)"
+assert_eq 0 "$(nc 1 100 -450)"   "net kein nennenswerter Eingang"
+assert_eq 0 "$(nc 0 447 -450)"   "net ohne Kabel"
+assert_eq idle     "$(cable_state 1 Charging 447 496)"    "cable entlädt trotz Kabel"
+assert_eq charging "$(cable_state 1 Charging 2000 -2400)" "cable lädt netto"
+assert_eq charging "$(cable_state 1 Charging 2000)"       "cable ohne Akkustrom wie bis v8"
+assert_eq none     "$(cable_state 0 Discharging -17 300)" "cable ohne Kabel"
+
+
+# Sparstufen und Deinstallation (v9) mit derselben Shell in Subshells: so laufen sie in der CI ohne eigenen Schritt mit
+( . "$(dirname "$0")/saver_test.sh" ) || fail=$((fail+1))
+( . "$(dirname "$0")/check_uninstall.sh" ) || fail=$((fail+1))
 
 if [ $fail -eq 0 ]; then echo "PASS $pass"; exit 0; else echo "FAILED $fail, PASS $pass"; exit 1; fi

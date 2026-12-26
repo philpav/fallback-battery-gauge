@@ -1,293 +1,532 @@
 #!/system/bin/sh
-# Prüfungen a, b, d für akkuanzeige.sh (Task 3) – läuft auf dem Handy als root.
-DIR=/data/local/tmp/akkuanzeige; F=$DIR/fake; pass=0; fail=0
+# Tests für akkuanzeige.sh im Zusammenspiel mit Wächter und stop.sh. Laufen auf dem Handy als root:
+#   AKKU_DIR=<ordner mit den skripten> sh akkuanzeige_test.sh [gruppe ...]
+# Jede Gruppe hat einen eigenen Ordner mit eigenem /sys und nachgebautem Android (fake_android.sh). Deshalb laufen alle
+# gleichzeitig, und die echte Anzeige läuft daneben weiter. Nur die Gruppe "app" hält sie kurz an: Sie prüft die echte
+# Benachrichtigung. Ohne Angabe laufen alle Gruppen außer "app".
+SRC="$(cd "${AKKU_DIR:-/data/local/tmp/akkuanzeige}" && pwd)"
+LIVE=/data/local/tmp/akkuanzeige
+ALL="lesen android leer melden grenze waechter stock schalter ohne strom1 strom2 sparen weck hand laden ausnahme ende haengt uhr ordner aussen warnung start mitten1 mitten2 mitten3"
+
+if [ "${1:-}" != --gruppe ]; then
+  [ $# = 0 ] && set -- $ALL
+  B="${TMPDIR:-/data/local/tmp}/anzeigetest.$$"; mkdir -p "$B" || { echo "FAIL Vorbereitung"; exit 1; }
+  for g in "$@"; do AKKU_DIR="$SRC" sh "$0" --gruppe "$g" "$B/$g" > "$B/$g.out" 2>&1 & done
+  wait
+  pass=0; fail=0
+  for g in "$@"; do
+    grep -v '^ERG ' "$B/$g.out"
+    r=$(sed -n 's/^ERG //p' "$B/$g.out")
+    if [ -n "$r" ]; then pass=$(( pass + ${r% *} )); fail=$(( fail + ${r#* } )); else fail=$(( fail + 1 )); echo "FAIL Gruppe $g abgebrochen"; fi
+  done
+  rm -rf "$B"
+  if [ $fail -eq 0 ]; then echo "PASS $pass"; exit 0; else echo "FAILED $fail, PASS $pass"; exit 1; fi
+fi
+
+# --- Eine Gruppe -----------------------------------------------------------------------------------------------------
+GRP="$2"; DIR="$3"; pass=0; fail=0; BG=""
+mkdir -p "$DIR/conf" "$DIR/mod" && cp "$SRC"/*.sh "$DIR/" || { echo "FAIL $GRP: Vorbereitung"; exit 1; }
 ok()  { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
-mkfake() { # <vbat_uV> <android_voltage_now_uV> [usb_online status iin_uA]
-  rm -rf $F; mkdir -p "$F/bus/iio/devices/iio:device0" $F/class/power_supply/usb $F/class/power_supply/battery
-  I="$F/bus/iio/devices/iio:device0"
-  echo "$1" > $I/in_voltage_pm8550b_vbat_sns_qbg_input
-  echo 300000 > $I/in_current_pm8550b_ichg_fb_input
-  echo "${5:--18000}" > $I/in_current_pm8550b_iin_fb_input
-  echo "${3:-0}" > $F/class/power_supply/usb/online
-  echo "${4:-Discharging}" > $F/class/power_supply/battery/status
-  echo "$2" > $F/class/power_supply/battery/voltage_now
-  mkdir -p $F/class/qcom-battery; echo 1 > $F/class/qcom-battery/charging_enabled
+export AKKU_DIR="$DIR" PIDF="$DIR/pid.test" LOG="$DIR/log.test.csv" CHARGING_LOG="$DIR/charging.test.log"
+# Eigene Einstellungen und eigener Modulordner: die echten dürfen die Tests nicht beeinflussen (leer = Standard)
+export AKKU_SETTINGS="$DIR/conf/settings.conf" AKKU_MODDIR="$DIR/mod"; : > "$AKKU_SETTINGS"
+export AKKU_SERVICED="$DIR/service.d"; CLEAN="$AKKU_SERVICED/fallback-battery-gauge-cleanup.sh"
+F="$DIR/fake"; OUT="$DIR/out.test"; CL="$CHARGING_LOG"
+NODE="$F/class/qcom-battery/charging_enabled"; QB="$F/class/qcom-battery"
+I="$F/bus/iio/devices/iio:device0"
+. "$DIR/akku_lib.sh"; . "$DIR/fake_android.sh"
+fake_android "$DIR/fa"; C="$FA/calls"
+
+mkfake() { # <vbat_uV> <android_voltage_now_uV> [usb_online status iin_uA ichg_uA] – ichg negativ = lädt
+  rm -rf "$F"; mkdir -p "$I" "$F/class/power_supply/usb" "$F/class/power_supply/battery" "$QB"
+  echo "$1" > "$I/in_voltage_pm8550b_vbat_sns_qbg_input"
+  echo "${6:-300000}" > "$I/in_current_pm8550b_ichg_fb_input"
+  echo "${5:--18000}" > "$I/in_current_pm8550b_iin_fb_input"
+  echo "${3:-0}" > "$F/class/power_supply/usb/online"
+  echo "${4:-Discharging}" > "$F/class/power_supply/battery/status"
+  echo "$2" > "$F/class/power_supply/battery/voltage_now"
+  echo 1 > "$NODE"
+  fake_cpufreq "$F/devices/system/cpu/cpufreq"
+  rm -f "$LOG" "$CL" "$OUT" "$DIR/saver.state"; fake_reset
 }
-NODE=$F/class/qcom-battery/charging_enabled
-QB=$F/class/qcom-battery
+volt() { echo "$1" > "$I/in_voltage_pm8550b_vbat_sns_qbg_input"; }
+strom() { echo "$1" > "$I/in_current_pm8550b_iin_fb_input"; echo "$2" > "$I/in_current_pm8550b_ichg_fb_input"; }   # <eingang> <akku>
+kabel() { # <eingang_uA> <akku_uA> – anstecken, auch für das nachgebaute Android
+  strom "$1" "$2"; echo Charging > "$F/class/power_supply/battery/status"; echo 1 > "$F/class/power_supply/usb/online"; fake_plug
+}
+abstecken() { strom -18000 300000; echo Discharging > "$F/class/power_supply/battery/status"; echo 0 > "$F/class/power_supply/usb/online"; fake_unplug; }
 # v8: Variante restrict (Stock-Kernel): statt charging_enabled die Schalter restrict_chg und restrict_cur
-mkrestrict() { rm -rf $NODE; echo "${1:-0}" > $QB/restrict_chg; echo "${2:-1000000}" > $QB/restrict_cur; }
-rst() { echo "$(cat $QB/restrict_chg 2>/dev/null)/$(cat $QB/restrict_cur 2>/dev/null)"; }
-ICHG="$F/bus/iio/devices/iio:device0/in_current_pm8550b_ichg_fb_input"
-. $DIR/akku_lib.sh
-# Wächter der Testläufe beenden: ein übrig gebliebener (60-s-Takt) würde den nächsten Test blockieren
-# (kill -9: ein Wächter im sleep bearbeitet TERM erst nach dem sleep; nur Wächter des Test-Schalters)
-stopguards() { pkill -9 -f "guard.sh .*$QB" 2>/dev/null; sleep 1; rm -f $DIR/pid.test.guard $DIR/pid.test.hb; }
-# Eigene Einstellungsdatei: die echten Einstellungen der App dürfen die Tests nicht beeinflussen (leer = Standard)
-export AKKU_SETTINGS=$DIR/settings.test; : > $AKKU_SETTINGS
-# Ersatz für svc/cmd/am/pm: protokolliert Aufrufe statt das Handy herunterzufahren, zu vibrieren
-# oder Benachrichtigungen zu posten. mkfakebin fail: am meldet einen Fehler (App fehlt).
-FB=$DIR/fakebin
-mkfakebin() {
-  rm -rf $FB; mkdir -p $FB
-  for c in svc cmd am; do printf '#!/system/bin/sh\necho "%s $*" >> %s/calls\n' $c $FB > $FB/$c; done
-  [ "$1" = fail ] && printf '#!/system/bin/sh\necho "Error: am broadcast failed" >&2\nexit 1\n' > $FB/am
-  printf '#!/system/bin/sh\n' > $FB/pm
-  chmod 755 $FB/svc $FB/cmd $FB/am $FB/pm; : > $FB/calls
+mkrestrict() { rm -rf "$NODE"; echo "${1:-0}" > "$QB/restrict_chg"; echo "${2:-1000000}" > "$QB/restrict_cur"; }
+rst() { echo "$(cat "$QB/restrict_chg" 2>/dev/null)/$(cat "$QB/restrict_cur" 2>/dev/null)"; }
+conf() { printf '%b' "$1" > "$AKKU_SETTINGS.tmp"; mv "$AKKU_SETTINGS.tmp" "$AKKU_SETTINGS"; }                       # wie die App: atomar
+line() { grep -n -- "$1" "$C" | head -1 | cut -d: -f1; }                                                            # erste Zeile eines Aufrufs
+cnt()  { grep -c -- "$1" "$2" 2>/dev/null; }
+
+run() { INTERVAL="$2" timeout "$1" sh "$DIR/akkuanzeige.sh" --sysroot "$F" > "$OUT" 2>&1; }                          # <sekunden> <takt>
+bg()  { INTERVAL="$1" sh "$DIR/akkuanzeige.sh" --sysroot "$F" > "$OUT" 2>&1 & BG=$!; }                               # <takt>
+halt() {  # Anzeige und Wächter dieser Gruppe beenden
+  [ -n "$BG" ] && { kill "$BG" 2>/dev/null; bis 8 weg "$BG" || kill -9 "$BG" 2>/dev/null; }
+  BG=""; beende "$DIR/guard.sh"; rm -f "$PIDF" "$PIDF.guard" "$PIDF.hb"
 }
-line() { grep -n -- "$1" $FB/calls | head -1 | cut -d: -f1; }   # erste Zeilennummer eines Aufrufs
-# a) --once mit echten Sensoren
-out=$(sh $DIR/akkuanzeige.sh --once 2>&1); t=$(echo "$out" | head -1)
-case "$t" in "approx. "[0-9]*" % · "*) ok ;; *) bad "a: Zeile [$t]" ;; esac
-echo "  a) $t"
-# b) kaputter Sensorwert
-mkfake garbage 4200000
-t=$(sh $DIR/akkuanzeige.sh --once --sysroot $F 2>&1 | head -1)
-[ "$t" = "reading failed" ] && ok || bad "b: Titel [$t]"
-# b2) numerisch, aber unmöglich (0 V)
-mkfake 0 4200000
-t=$(sh $DIR/akkuanzeige.sh --once --sysroot $F 2>&1 | head -1)
-[ "$t" = "reading failed" ] && ok || bad "b2: Titel [$t]"
-# d) Akku wieder lesbar -> Selbstabschaltung nach 3 Durchläufen
-mkfake 4300000 4290000
-out=$(INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 30 sh $DIR/akkuanzeige.sh --sysroot $F 2>&1 | tail -1)
-[ "$out" = "battery readable again: display stopped" ] && ok || bad "d: Ausgabe [$out]"
-# i) Android meldet einen anderen festen Unsinnswert (0) -> darf NICHT abschalten
-mkfake 4300000 0
-out=$(INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 8 sh $DIR/akkuanzeige.sh --sysroot $F 2>&1 | tail -1)
-[ "$out" != "battery readable again: display stopped" ] && ok || bad "i: hat bei Android-Wert 0 abgeschaltet"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# j) Fehler 28.11. 22:51: echte Spannung 4,25 V, Android fest 4200 mV -> darf NICHT abschalten
-mkfake 4250000 4200000
-out=$(INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 8 sh $DIR/akkuanzeige.sh --sysroot $F 2>&1 | tail -1)
-[ "$out" != "battery readable again: display stopped" ] && ok || bad "j: hat bei festen 4200 mV abgeschaltet"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# k) Entladetest 29.11.: 3,35 V, lädt nicht -> erst Warnung mit Vibration, einen Durchlauf später sauber herunterfahren
-mkfake 3350000 4200000; mkfakebin
-out=$(PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 15 sh $DIR/akkuanzeige.sh --sysroot $F 2>&1 | tail -1)
-[ "$out" = "battery empty: shutting down" ] && ok || bad "k: Ausgabe [$out]"
-v=$(line 'cmd vibrator'); s=$(line '^svc power shutdown$'); w=$(line '^am broadcast .*--es kind warn --es reason empty')
-[ -n "$v" ] && [ -n "$s" ] && [ "$v" -lt "$s" ] && ok || bad "k: keine Vibration vor dem Herunterfahren [$(cat $FB/calls)]"
-[ "$(grep -c '^svc power shutdown$' $FB/calls)" = 1 ] && ok || bad "k: kein/mehrfaches Herunterfahren [$(cat $FB/calls)]"
-[ -n "$w" ] && [ -n "$s" ] && [ "$w" -lt "$s" ] && ok || bad "k: keine Warnung an die App vor dem Herunterfahren [$(cat $FB/calls)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# k2) wie k, aber die App fehlt (am schlägt fehl) -> Vibration und Herunterfahren trotzdem
-mkfake 3350000 4200000; mkfakebin fail
-out=$(PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 15 sh $DIR/akkuanzeige.sh --sysroot $F 2>&1 | tail -1)
-[ "$out" = "battery empty: shutting down" ] && ok || bad "k2: Ausgabe [$out]"
-v=$(line 'cmd vibrator'); s=$(line '^svc power shutdown$')
-[ -n "$v" ] && [ -n "$s" ] && [ "$v" -lt "$s" ] && ok || bad "k2: keine Vibration vor dem Herunterfahren [$(cat $FB/calls)]"
-[ "$(grep -c '^svc power shutdown$' $FB/calls)" = 1 ] && ok || bad "k2: kein/mehrfaches Herunterfahren [$(cat $FB/calls)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# l) 3,35 V, aber es lädt (Kabel, 2 A Eingang) -> NICHT herunterfahren
-mkfake 3350000 4200000 1 Charging 2000000; mkfakebin
-PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 6 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-grep -q '^svc power' $FB/calls && bad "l: beim Laden heruntergefahren" || ok
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# n) Protokoll 2: Status mit Zahlen und Kennungen statt Text (4,30 V, 300 mA -> OCV 4313, 90 %)
-mkfake 4300000 4200000; mkfakebin
-PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-grep -q -- '--es kind status --ei pct 90 --ei mv 4313 --es cable none --es limit ok' $FB/calls && ok || bad "n: Status [$(cat $FB/calls)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# n2) Fehlmessung: pct und mv -1
-mkfake garbage 4200000; mkfakebin
-PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-grep -q -- '--es kind status --ei pct -1 --ei mv -1 --es cable none' $FB/calls && ok || bad "n2: Fehlmessung [$(cat $FB/calls)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# o) unter 20 %: Warnung mit Kennung low (3,70 V -> OCV 3713, 15 %)
-mkfake 3700000 4200000; mkfakebin
-PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-grep -q -- '--es kind warn --es reason low --ei pct 15 --ei mv 3713' $FB/calls && ok || bad "o: Warnung [$(cat $FB/calls)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# c1/c2) Ladegrenze 4,30 V: anhalten (Status zeigt limit), bei Grenze - 100 mV weiterladen
-printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
-mkfake 4350000 4200000 1 Charging 2000000; mkfakebin
-PATH=$FB:$PATH INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1 &
-sleep 2
-[ "$(cat $NODE)" = 0 ] && ok || bad "c1: nicht angehalten"
-grep -q -- '--es cable limit' $FB/calls && ok || bad "c1: Status ohne limit [$(cat $FB/calls)]"
-echo 4150000 > "$F/bus/iio/devices/iio:device0/in_voltage_pm8550b_vbat_sns_qbg_input"
-sleep 4
-[ "$(cat $NODE)" = 1 ] && ok || bad "c2: nicht weitergeladen"
-grep -q "charge limit: paused at" $DIR/out.test && grep -q "charge limit: resumed at" $DIR/out.test && ok || bad "c2: Notizen [$(cat $DIR/out.test)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test; stopguards
-# c3) angehalten, dann Kabel ab -> Laden freigeben
-mkfake 4350000 4200000 1 Charging 2000000; mkfakebin
-PATH=$FB:$PATH INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
-sleep 2; [ "$(cat $NODE)" = 0 ] && ok || bad "c3: Vorbedingung, nicht angehalten"
-echo 0 > $F/class/power_supply/usb/online; sleep 4
-[ "$(cat $NODE)" = 1 ] && ok || bad "c3: nach Kabel ab nicht freigegeben"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test; stopguards
-# c6) Review-Befund 1: das Laden wird von außen freigegeben (z. B. vom Wächter nach einem Tiefschlaf), während
-#     die Anzeige angehalten hat -> sie übernimmt das, hält bei Bedarf neu an und startet dabei wieder einen Wächter
-printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
-mkfake 4350000 4200000 1 Charging 2000000; mkfakebin
-PATH=$FB:$PATH GUARD_INTERVAL=1 INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
-sleep 2; [ "$(cat $NODE)" = 0 ] && ok || bad "c6: Vorbedingung, nicht angehalten"
-echo 1 > $NODE; sleep 5
-[ "$(cat $NODE)" = 0 ] && guard_running $DIR/pid.test.guard && ok || bad "c6: nach Freigabe von außen kein Wächter [Schalter $(cat $NODE)]"
-# c7) Ende zu Ende: Anzeige hart beendet (kill -9, kein trap) während angehalten -> der Wächter gibt das Laden frei
-kill -9 "$(cat $DIR/pid.test)" 2>/dev/null; sleep 4
-[ "$(cat $NODE)" = 1 ] && ok || bad "c7: nach kill -9 bleibt das Laden angehalten"
-rm -f $DIR/pid.test; stopguards
-# q1) v7: Kabel erkannt, kein Eingangsstrom (Befund 01.12.) -> nach 5 Messungen genau eine Warnung no_input
-#     und genau eine Diagnosezeile in charging.log
-: > $AKKU_SETTINGS; CL=$DIR/charging.test.log; rm -f $CL
-mkfake 4000000 4200000 1 Charging -17000; mkfakebin
-CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 8 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-[ "$(grep -c -- '--es reason no_input' $FB/calls)" = 1 ] && ok || bad "q1: nicht genau eine Warnung no_input [$(grep -c -- 'no_input' $FB/calls)]"
-[ "$(grep -c 'no input: usb_type=.*moisture=' $CL 2>/dev/null)" = 1 ] && ok || bad "q1: Diagnosezeile [$(cat $CL 2>/dev/null)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# q2) nur 3 Messungen ohne Eingang, dann fließt Strom -> keine Warnung, keine Notiz
-rm -f $CL; mkfake 4000000 4200000 1 Charging -17000; mkfakebin
-CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
-sleep 2.5; echo 2000000 > "$F/bus/iio/devices/iio:device0/in_current_pm8550b_iin_fb_input"; sleep 5
-grep -q -- 'no_input' $FB/calls && bad "q2: Warnung trotz kurzem Einbruch" || ok
-[ -s $CL ] && bad "q2: Notiz trotz kurzem Einbruch [$(cat $CL)]" || ok
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test
-# q3) Ladegrenze hat angehalten (4,35 V, Grenze 4,30 V), Eingang bei 0 -> keine Warnung no_input
-printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS; rm -f $CL
-mkfake 4350000 4200000 1 Charging -17000; mkfakebin
-CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 8 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-grep -q -- 'no_input' $FB/calls && bad "q3: Warnung während die Ladegrenze angehalten hat" || ok
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test; stopguards
-# q4) wie q1, danach Kabel ab -> Abschlusszeile "cable unplugged"
-: > $AKKU_SETTINGS; rm -f $CL; mkfake 4000000 4200000 1 Charging -17000; mkfakebin
-CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
-sleep 7; echo 0 > $F/class/power_supply/usb/online; sleep 3
-grep -q 'no input ended after [0-9]* readings: cable unplugged' $CL 2>/dev/null && ok || bad "q4: Abschlusszeile [$(cat $CL 2>/dev/null)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test $CL
-# q5) Review-Befund: fast voller Akku, Ladechip verweigert ("Not charging", Eingang 0, wie 28.11. 20:08) -> keine Warnung
-: > $AKKU_SETTINGS; rm -f $CL; mkfake 4386000 4200000 1 "Not charging" -17000; mkfakebin
-CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 8 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-grep -q -- 'no_input' $FB/calls && bad "q5: Fehlalarm bei fast vollem Akku" || ok
-[ -s $CL ] && bad "q5: Notiz bei fast vollem Akku [$(cat $CL)]" || ok
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test $CL
-# >>> v8
-# r1) Variante restrict (Stock-Kernel ohne charging_enabled): anhalten = restrict_cur 0 und restrict_chg 1,
-#     weiterladen = restrict_chg 0 und restrict_cur wie vor dem Anhalten (hier 1500000)
-printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
-mkfake 4350000 4200000 1 Charging 2000000; mkrestrict 0 1500000; mkfakebin
-PATH=$FB:$PATH INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1 &
-sleep 2
-[ "$(rst)" = "1/0" ] && ok || bad "r1: nicht angehalten [$(rst)]"
-grep -q -- '--es cable limit --es limit ok' $FB/calls && ok || bad "r1: Status ohne limit [$(cat $FB/calls)]"
-echo 4150000 > "$F/bus/iio/devices/iio:device0/in_voltage_pm8550b_vbat_sns_qbg_input"
-sleep 4
-[ "$(rst)" = "0/1500000" ] && ok || bad "r1: nicht weitergeladen [$(rst)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test; stopguards
-# r2) restrict, Ladegrenze aus, fremde Einschränkung auf 0,5 A -> das Skript fasst die Stock-Schalter nicht an
-: > $AKKU_SETTINGS; mkfake 4350000 4200000 1 Charging 2000000; mkrestrict 1 500000; mkfakebin
-PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 4 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-[ "$(rst)" = "1/500000" ] && ok || bad "r2: fremde Einschränkung verändert [$(rst)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# r3) restrict, Ladegrenze aus, die Schalter stehen noch auf "angehalten" (z. B. nach Absturz) -> Start gibt frei
-: > $AKKU_SETTINGS; mkfake 4000000 4200000; mkrestrict 1 0; mkfakebin
-PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-[ "$(rst)" = "0/1000000" ] && ok || bad "r3: Start hat das Laden nicht freigegeben [$(rst)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# r5) restrict, Ladegrenze an, unter der Grenze: restrict_cur steht noch auf 0 (ließ sich beim Freigeben nicht
-#     zurückstellen, weil der Treiber Werte über der Thermik-Grenze ablehnt) -> wird nachgeholt
-printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
-mkfake 4000000 4200000 1 Charging 2000000; mkrestrict 0 0; mkfakebin
-PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-[ "$(rst)" = "0/1000000" ] && ok || bad "r5: restrict_cur nicht zurückgestellt [$(rst)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# w1) Wirkprüfung: der Schalter steht auf "angehalten", aber der Akku wird weiter mit 2 A geladen (Roh-Strom
-#     negativ) -> nach 2 Messungen freigeben, Grenze aus, ein Hinweis limit_failed, Status meldet limit failed
-printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS; CL=$DIR/charging.test.log; rm -f $CL
-mkfake 4450000 4200000 1 Charging 2000000; echo -2000000 > "$ICHG"; mkfakebin
-CHARGING_LOG=$CL PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1 &
-sleep 7
-[ "$(cat $NODE)" = 1 ] && ok || bad "w1: nicht freigegeben [$(cat $NODE)]"
-grep -q "charge limit: charging did not stop, limit disabled" $DIR/out.test && ok || bad "w1: Ausgabe [$(cat $DIR/out.test)]"
-[ "$(grep -c -- '--es kind notice --es reason limit_failed' $FB/calls)" = 1 ] && ok || bad "w1: nicht genau ein Hinweis limit_failed [$(grep -c -- 'kind notice' $FB/calls)]"
-grep -q -- '--es limit failed' $FB/calls && ok || bad "w1: Status ohne limit failed"
-[ "$(grep -c 'charge limit: paused at' $DIR/out.test)" = 1 ] && ok || bad "w1: erneut angehalten [$(cat $DIR/out.test)]"
-grep -q 'limit failed: charging did not stop' $CL 2>/dev/null && ok || bad "w1: keine Zeile in charging.log [$(cat $CL 2>/dev/null)]"
-# w1b) aus- und wieder einschalten -> neuer Versuch; diesmal wirkt der Schalter (Akkustrom positiv), es bleibt angehalten
-: > $AKKU_SETTINGS; sleep 3; echo 300000 > "$ICHG"
-printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS; sleep 5
-[ "$(cat $NODE)" = 0 ] && ok || bad "w1b: nach Aus und Ein kein neuer Versuch [$(cat $DIR/out.test)]"
-grep -q -- '--es cable limit --es limit ok' $FB/calls && ok || bad "w1b: Status nicht wieder ok"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test $CL; stopguards
-# w2) der Schalter lässt sich weder setzen noch freigeben (hier: ein Ordner statt einer Datei) -> Review-Befund 5:
-#     sofort aufgeben, als angehalten führen, weiter freizugeben versuchen und einen Wächter starten
-printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
-mkfake 4350000 4200000 1 Charging 2000000; rm -f $NODE; mkdir $NODE; mkfakebin
-CHARGING_LOG=$DIR/charging.test.log PATH=$FB:$PATH GUARD_INTERVAL=1 INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1 &
-sleep 4
-grep -q "charge limit: switch cannot be set or released, limit disabled" $DIR/out.test && ok || bad "w2: Ausgabe [$(cat $DIR/out.test)]"
-[ "$(grep -c -- '--es kind notice --es reason limit_failed' $FB/calls)" = 1 ] && ok || bad "w2: nicht genau ein Hinweis [$(grep -c -- 'kind notice' $FB/calls)]"
-guard_running $DIR/pid.test.guard && ok || bad "w2: kein Wächter, obwohl das Freigeben scheiterte"
-[ "$(grep -c "charge limit: could not re-enable charging" $DIR/out.test)" -ge 1 ] && ok || bad "w2: kein weiterer Freigabe-Versuch [$(cat $DIR/out.test)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; sleep 1; rm -f $DIR/pid.test; stopguards
-# w3) Anhalten scheitert, Freigeben gelingt (restrict_cur lässt sich nicht schreiben) -> nach 2 Versuchen limit_failed,
-#     das Laden bleibt frei
-printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
-mkfake 4350000 4200000 1 Charging 2000000; mkrestrict 0 1000000; rm -f $QB/restrict_cur; mkdir $QB/restrict_cur; mkfakebin
-CHARGING_LOG=$DIR/charging.test.log PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 6 sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1
-grep -q "charge limit: switch cannot be set, limit disabled" $DIR/out.test && ok || bad "w3: Ausgabe [$(cat $DIR/out.test)]"
-[ "$(cat $QB/restrict_chg)" = 0 ] && ok || bad "w3: restrict_chg nicht frei [$(cat $QB/restrict_chg)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test $DIR/charging.test.log; rm -rf $QB/restrict_cur
-# u1) kein Ladeschalter (weder LineageOS noch Stock), Ladegrenze an -> genau ein Hinweis limit_unsupported,
-#     der Status meldet limit unsupported
-printf 'charge_limit_enabled=1\ncharge_limit_mv=4300\n' > $AKKU_SETTINGS
-mkfake 4350000 4200000 1 Charging 2000000; rm -f $NODE; mkfakebin
-PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 5 sh $DIR/akkuanzeige.sh --sysroot $F > $DIR/out.test 2>&1
-[ "$(grep -c -- '--es kind notice --es reason limit_unsupported' $FB/calls)" = 1 ] && ok || bad "u1: nicht genau ein Hinweis [$(grep -c -- 'kind notice' $FB/calls)]"
-grep -q -- '--es cable charging --es limit unsupported' $FB/calls && ok || bad "u1: Status ohne limit unsupported [$(cat $FB/calls)]"
-grep -q "charge limit not supported on this device" $DIR/out.test && ok || bad "u1: Ausgabe [$(cat $DIR/out.test)]"
-# Review-Befund 8: ein Hinweis vibriert nicht (mit der App v7 käme sonst eine Vibration ohne Meldung)
-grep -q '^cmd vibrator' $FB/calls && bad "u1: Hinweis hat vibriert" || ok
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# u2) kein Ladeschalter, Ladegrenze aus -> kein Hinweis; der Status meldet trotzdem limit unsupported
-: > $AKKU_SETTINGS; mkfake 4000000 4200000; rm -f $NODE; mkfakebin
-PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-grep -q -- '--es kind notice' $FB/calls && bad "u2: Hinweis trotz ausgeschalteter Grenze" || ok
-grep -q -- '--es limit unsupported' $FB/calls && ok || bad "u2: Status ohne limit unsupported [$(cat $FB/calls)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# <<< v8
-# c4) Ladegrenze aus, Schalter steht noch auf 0 (z. B. nach Absturz) -> Start gibt das Laden frei
-: > $AKKU_SETTINGS; mkfake 4000000 4200000; echo 0 > $NODE; mkfakebin
-PATH=$FB:$PATH INTERVAL=5 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 3 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-[ "$(cat $NODE)" = 1 ] && ok || bad "c4: Start hat das Laden nicht freigegeben"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# s2) Herunterfahren aus: kein svc, stattdessen Warnung empty_noshutdown
-printf 'shutdown_enabled=0\n' > $AKKU_SETTINGS; mkfake 3350000 4200000; mkfakebin
-PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 5 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-grep -q '^svc power' $FB/calls && bad "s2: trotz Einstellung heruntergefahren" || ok
-grep -q -- '--es kind warn --es reason empty_noshutdown' $FB/calls && ok || bad "s2: keine Warnung empty_noshutdown [$(cat $FB/calls)]"
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-# s3) Abschaltgrenze 3,30 V, Akku bei 3,35 V (OCV 3363) -> weder Warnung noch Herunterfahren
-printf 'shutdown_mv=3300\n' > $AKKU_SETTINGS; mkfake 3350000 4200000; mkfakebin
-PATH=$FB:$PATH INTERVAL=1 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv timeout 4 sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1
-grep -q -E '^svc power|reason empty' $FB/calls && bad "s3: Grenze 3300 nicht beachtet [$(cat $FB/calls)]" || ok
-pkill -f "akkuanzeige.sh --sysroot" 2>/dev/null; rm -f $DIR/pid.test
-: > $AKKU_SETTINGS; rm -f $DIR/out.test
-rm -rf $FB
-# e) Status-Benachrichtigung kommt von der App (Zahl in der Statusleiste), nicht von Termux.
-#    Review I2: vorher Live-Anzeige stoppen und aufräumen (i/j posten über die echte App), dann einen
-#    Wert prüfen, den nur dieser Lauf erzeugt (4,31 V · kein Kabel).
-AP=io.github.philpav.fallbackbatterygauge
-. $DIR/akku_lib.sh
-WAS=0; akku_running $DIR/pid && WAS=1; sh $DIR/stop.sh >/dev/null 2>&1
-am broadcast -f 0x20 -n $AP/.UpdateReceiver -a $AP.UPDATE --es kind cancel >/dev/null 2>&1; sleep 2
-cmd notification list 2>/dev/null | grep -q "|$AP|1|" && bad "e: Vorbedingung, alte Status-Benachrichtigung noch da" || ok
-mkfake 4300000 4200000
-# c5) stop.sh gibt das Laden frei (auch wenn die Anzeige schon steht)
-echo 0 > $NODE; AKKU_SYSROOT=$F sh $DIR/stop.sh >/dev/null 2>&1
-[ "$(cat $NODE)" = 1 ] && ok || bad "c5: stop.sh hat das Laden nicht freigegeben"
-# r4) v8: stop.sh gibt auch die Stock-Schalter frei
-mkrestrict 1 0; AKKU_SYSROOT=$F sh $DIR/stop.sh >/dev/null 2>&1
-[ "$(rst)" = "0/1000000" ] && ok || bad "r4: stop.sh hat die Stock-Schalter nicht freigegeben [$(rst)]"
-INTERVAL=3 PIDF=$DIR/pid.test LOG=$DIR/log.test.csv sh $DIR/akkuanzeige.sh --sysroot $F > /dev/null 2>&1 &
-sleep 8
-dumpsys notification --noredact 2>/dev/null | grep -A40 "pkg=$AP " | grep -q -E "4[.,]31 V" && ok || bad "e: keine Status-Benachrichtigung der App mit den Werten dieses Laufs"
-kill "$(cat $DIR/pid.test 2>/dev/null)" 2>/dev/null; sleep 1
-am broadcast -f 0x20 -n $AP/.UpdateReceiver -a $AP.UPDATE --es kind cancel >/dev/null 2>&1
-rm -rf $F $DIR/pid.test $DIR/pid.test.hb $DIR/pid.test.guard $DIR/log.test.csv $AKKU_SETTINGS
-# ohne die Test-Einstellungen neu starten (exportiertes AKKU_SETTINGS würde sonst vererbt)
-[ $WAS = 1 ] && AKKU_SETTINGS='' sh $DIR/start.sh >/dev/null 2>&1
-if [ $fail -eq 0 ]; then echo "PASS $pass"; else echo "FAILED $fail, PASS $pass"; fi
+# Bedingungen für bis(): warten, bis es so weit ist, statt fester Pausen (läuft auch unter Last zuverlässig)
+bis() { local e; e=$(( $(date +%s) + $1 )); shift; until "$@"; do [ "$(date +%s)" -ge $e ] && return 1; sleep 0.2; done; }
+weg() { ! kill -0 "$1" 2>/dev/null; }
+hat() { grep -q -- "$1" "$C"; }
+sagt() { grep -q -- "$1" "$OUT" 2>/dev/null; }
+schalter() { [ "$(cat "$NODE" 2>/dev/null)" = "$1" ]; }
+rstate() { [ "$(rst)" = "$1" ]; }
+messungen() { [ "$(( $(grep -c '' "$LOG" 2>/dev/null) - 1 ))" -ge "$1" ]; }                                          # Zeilen in log.csv
+mess() { echo $(( $(grep -c '' "$LOG") - 1 )); }
+noch() { bis 30 messungen $(( $(mess) + $1 )); }                                                                    # <n> weitere Messungen abwarten
+zustand() { echo "$(sv global.low_power) $(cpu) $(sv system.screen_off_timeout) $(fl)"; }
+ist() { [ "$(zustand)" = "$1" ]; }
+letzter() { grep -- '--es kind status' "$C" | tail -1 | sed 's/.*--es saver \([a-z]*\) --es extreme \([a-z_]*\).*/\1 \2/'; }  # zuletzt gemeldet
+meldet() { [ "$(letzter)" = "$1" ]; }
+letzte() { grep '^am broadcast' "$C" | tail -1; }                                   # Status, Warnung und Hinweis teilen sich eine
+zeigt() { letzte | grep -q -- "$1"; }                                               # Benachrichtigung: Die letzte Nachricht steht da
+fehlt() { [ ! -e "$1" ]; }
+NORMAL="0 $CPU_FREE 60000 off"; STUFE1="1 $CPU_SAVE 30000 off"; STUFE2="1 $CPU_SAVE 30000 on"
+
+t_lesen() {
+  # a) --once mit echten Sensoren
+  t=$(sh "$DIR/akkuanzeige.sh" --once 2>&1 | head -1)
+  case "$t" in "approx. "[0-9]*" % · "*) ok ;; *) bad "a: Zeile [$t]" ;; esac
+  echo "  a) $t"
+  # b) kaputter Sensorwert, b2) numerisch, aber unmöglich (0 V)
+  mkfake garbage 4200000; t=$(sh "$DIR/akkuanzeige.sh" --once --sysroot "$F" 2>&1 | head -1)
+  [ "$t" = "reading failed" ] && ok || bad "b: Titel [$t]"
+  mkfake 0 4200000; t=$(sh "$DIR/akkuanzeige.sh" --once --sysroot "$F" 2>&1 | head -1)
+  [ "$t" = "reading failed" ] && ok || bad "b2: Titel [$t]"
+}
+
+t_android() {
+  # d) Akku wieder lesbar -> Selbstabschaltung nach 3 Durchläufen
+  mkfake 4300000 4290000; run 30 1
+  [ "$(tail -1 "$OUT")" = "battery readable again: display stopped" ] && ok || bad "d: Ausgabe [$(cat "$OUT")]"
+  # i) Android meldet einen anderen festen Unsinnswert (0) -> darf NICHT abschalten
+  mkfake 4300000 0; bg 1; bis 30 messungen 6
+  kill -0 $BG 2>/dev/null && ! sagt "display stopped" && ok || bad "i: hat bei Android-Wert 0 abgeschaltet"; halt
+  # j) Fehler 28.11. 22:51: echte Spannung 4,25 V, Android fest 4200 mV -> darf NICHT abschalten
+  mkfake 4250000 4200000; bg 1; bis 30 messungen 6
+  kill -0 $BG 2>/dev/null && ! sagt "display stopped" && ok || bad "j: hat bei festen 4200 mV abgeschaltet"; halt
+}
+
+t_leer() {
+  # k) Entladetest 29.11.: 3,35 V, lädt nicht -> erst Warnung mit Vibration, einen Durchlauf später sauber herunterfahren
+  mkfake 3350000 4200000; run 20 1
+  [ "$(tail -1 "$OUT")" = "battery empty: shutting down" ] && ok || bad "k: Ausgabe [$(cat "$OUT")]"
+  v=$(line 'cmd vibrator'); s=$(line '^svc power shutdown$'); w=$(line '^am broadcast .*--es kind warn --es reason empty ')
+  [ -n "$v" ] && [ -n "$s" ] && [ "$v" -lt "$s" ] && ok || bad "k: keine Vibration vor dem Herunterfahren [$(cat "$C")]"
+  [ "$(cnt '^svc power shutdown$' "$C")" = 1 ] && ok || bad "k: kein/mehrfaches Herunterfahren [$(cat "$C")]"
+  [ -n "$w" ] && [ -n "$s" ] && [ "$w" -lt "$s" ] && ok || bad "k: keine Warnung an die App vor dem Herunterfahren [$(cat "$C")]"
+  # k2) wie k, aber die App fehlt (am schlägt fehl) -> Vibration und Herunterfahren trotzdem
+  mkfake 3350000 4200000; mv "$FA/bin/am" "$FA/am.ok"
+  printf '#!/system/bin/sh\necho "Error: am broadcast failed" >&2\nexit 1\n' > "$FA/bin/am"; chmod 755 "$FA/bin/am"; run 20 1
+  [ "$(tail -1 "$OUT")" = "battery empty: shutting down" ] && ok || bad "k2: Ausgabe [$(cat "$OUT")]"
+  v=$(line 'cmd vibrator'); s=$(line '^svc power shutdown$')
+  [ -n "$v" ] && [ -n "$s" ] && [ "$v" -lt "$s" ] && ok || bad "k2: keine Vibration vor dem Herunterfahren [$(cat "$C")]"
+  [ "$(cnt '^svc power shutdown$' "$C")" = 1 ] && ok || bad "k2: kein/mehrfaches Herunterfahren [$(cat "$C")]"
+  mv "$FA/am.ok" "$FA/bin/am"
+  # l) 3,35 V, aber es lädt (2 A herein, 1,5 A in den Akku) -> NICHT herunterfahren
+  mkfake 3350000 4200000 1 Charging 2000000 -1500000; bg 1; bis 20 messungen 4
+  hat '^svc power' && bad "l: beim Laden heruntergefahren" || ok
+  hat '--es cable charging' && ok || bad "l: Status nicht charging [$(cat "$C")]"; halt
+  # l2) v9, Befund 20.12.: das Kabel liefert 447 mA, das Handy braucht mehr, der Akku fällt trotz Kabel
+  #     -> eigene Warnung und Herunterfahren wie ohne Kabel (3,375 V + 496 mA * 45 mOhm = 3397 mV)
+  mkfake 3375000 4200000 1 Charging 447000 496000; run 20 1
+  [ "$(cnt '^svc power shutdown$' "$C")" = 1 ] && ok || bad "l2: am schwachen Kabel nicht heruntergefahren [$(cat "$C")]"
+  hat '--es kind warn --es reason empty_weak' && ok || bad "l2: keine Warnung empty_weak [$(cat "$C")]"
+  hat '--es cable idle' && ok || bad "l2: Status behauptet, es lädt [$(cat "$C")]"
+  # l3) dieselbe Spannung, aber 400 mA gehen in den Akku -> kein Herunterfahren
+  mkfake 3375000 4200000 1 Charging 900000 -400000; bg 1; bis 20 messungen 4
+  hat '^svc power' && bad "l3: beim langsamen Laden heruntergefahren" || ok; halt
+}
+
+t_melden() {
+  # n) Protokoll 2: Status mit Zahlen und Kennungen statt Text (4,30 V, 300 mA -> OCV 4313, 90 %), seit v9 mit Sparstufe
+  mkfake 4300000 4200000; bg 5; bis 10 hat '--es kind status'
+  hat '--es kind status --ei pct 90 --ei mv 4313 --es cable none --es limit ok --es saver off --es extreme ok$' && ok || bad "n: Status [$(cat "$C")]"
+  halt
+  # n2) Fehlmessung: pct und mv -1
+  mkfake garbage 4200000; bg 5; bis 10 hat '--es kind status'
+  hat '--es kind status --ei pct -1 --ei mv -1 --es cable none' && ok || bad "n2: Fehlmessung [$(cat "$C")]"; halt
+  # n3) v9: Googles Extrem-Modus fehlt -> der Status sagt es, und solange alles aus ist, wird nichts geschaltet oder abgefragt
+  mkfake 4300000 4200000; : > "$FA/no_fl"; bg 1; bis 20 messungen 3
+  hat '--es saver off --es extreme unsupported' && ok || bad "n3: Status [$(cat "$C")]"
+  grep -q -E '^(put|delete|content|cmd power)' "$C" && bad "n3: trotz ausgeschalteter Funktion etwas geschaltet [$(cat "$C")]" || ok; halt
+  # o) unter 20 %: Warnung mit Kennung low (3,70 V -> OCV 3713, 15 %)
+  mkfake 3700000 4200000; bg 5; bis 10 hat '--es kind warn'
+  hat '--es kind warn --es reason low --ei pct 15 --ei mv 3713' && ok || bad "o: Warnung [$(cat "$C")]"; halt
+  # s2) Herunterfahren aus: kein svc, stattdessen Warnung empty_noshutdown
+  mkfake 3350000 4200000; conf 'shutdown_enabled=0\n'; bg 1; bis 20 messungen 4
+  hat '^svc power' && bad "s2: trotz Einstellung heruntergefahren" || ok
+  hat '--es kind warn --es reason empty_noshutdown' && ok || bad "s2: keine Warnung empty_noshutdown [$(cat "$C")]"; halt
+  # s3) Abschaltgrenze 3,30 V, Akku bei 3,35 V (OCV 3363) -> weder Warnung noch Herunterfahren
+  mkfake 3350000 4200000; conf 'shutdown_mv=3300\n'; bg 1; bis 20 messungen 3
+  grep -q -E '^svc power|reason empty' "$C" && bad "s3: Grenze 3300 nicht beachtet [$(cat "$C")]" || ok; halt
+  # c4) Ladegrenze aus, Schalter steht noch auf 0 (z. B. nach Absturz) -> Start gibt das Laden frei
+  mkfake 4000000 4200000; conf ''; echo 0 > "$NODE"; bg 5; bis 10 schalter 1 && ok || bad "c4: Start hat das Laden nicht freigegeben"; halt
+}
+
+LG='charge_limit_enabled=1\ncharge_limit_mv=4300\n'
+t_grenze() {
+  # c1/c2) Ladegrenze 4,30 V: anhalten (Status zeigt limit), bei Grenze - 100 mV weiterladen
+  conf "$LG"; mkfake 4350000 4200000 1 Charging 2000000 -300000; bg 1
+  bis 10 schalter 0 && ok || bad "c1: nicht angehalten"; strom 0 300000
+  bis 10 hat '--es cable limit' && ok || bad "c1: Status ohne limit [$(cat "$C")]"
+  volt 4150000; bis 10 schalter 1 && ok || bad "c2: nicht weitergeladen"
+  bis 5 sagt "charge limit: resumed at" && sagt "charge limit: paused at" && ok || bad "c2: Notizen [$(cat "$OUT")]"; halt
+  # c3) angehalten, dann Kabel ab -> Laden freigeben
+  mkfake 4350000 4200000 1 Charging 2000000 -300000; bg 1; bis 10 schalter 0 && ok || bad "c3: Vorbedingung, nicht angehalten"
+  abstecken; bis 10 schalter 1 && ok || bad "c3: nach Kabel ab nicht freigegeben"; halt
+  # c5) stop.sh gibt das Laden frei (auch wenn die Anzeige schon steht), r4) auch die Stock-Schalter
+  echo 0 > "$NODE"; AKKU_SYSROOT="$F" sh "$DIR/stop.sh" >/dev/null 2>&1
+  schalter 1 && ok || bad "c5: stop.sh hat das Laden nicht freigegeben"
+  mkrestrict 1 0; AKKU_SYSROOT="$F" sh "$DIR/stop.sh" >/dev/null 2>&1
+  rstate "0/1000000" && ok || bad "r4: stop.sh hat die Stock-Schalter nicht freigegeben [$(rst)]"
+}
+
+t_waechter() {
+  # c6) Review-Befund 1: das Laden wird von außen freigegeben (z. B. vom Wächter nach einem Tiefschlaf), während
+  #     die Anzeige angehalten hat -> sie übernimmt das, hält bei Bedarf neu an und startet dabei wieder einen Wächter
+  conf "$LG"; mkfake 4350000 4200000 1 Charging 2000000 -300000; export GUARD_INTERVAL=1; bg 2
+  bis 10 schalter 0 && ok || bad "c6: Vorbedingung, nicht angehalten"; strom 0 300000
+  echo 1 > "$NODE"; bis 10 schalter 0 && bis 5 guard_running "$PIDF.guard" && ok || bad "c6: nach Freigabe von außen kein Wächter [Schalter $(cat "$NODE")]"
+  # c7) Ende zu Ende: Anzeige hart beendet (kill -9, kein trap) während angehalten -> der Wächter gibt das Laden frei
+  kill -9 $BG 2>/dev/null; BG=""; bis 10 schalter 1 && ok || bad "c7: nach kill -9 bleibt das Laden angehalten"
+  halt; unset GUARD_INTERVAL
+}
+
+t_stock() {
+  # r1) Variante restrict (Stock-Kernel ohne charging_enabled): anhalten = restrict_cur 0 und restrict_chg 1,
+  #     weiterladen = restrict_chg 0 und restrict_cur wie vor dem Anhalten (hier 1500000)
+  conf "$LG"; mkfake 4350000 4200000 1 Charging 2000000 -300000; mkrestrict 0 1500000; bg 1
+  bis 10 rstate "1/0" && ok || bad "r1: nicht angehalten [$(rst)]"; strom 0 300000
+  bis 10 hat '--es cable limit --es limit ok' && ok || bad "r1: Status ohne limit [$(cat "$C")]"
+  volt 4150000; bis 10 rstate "0/1500000" && ok || bad "r1: nicht weitergeladen [$(rst)]"; halt
+  # r2) restrict, Ladegrenze aus, fremde Einschränkung auf 0,5 A -> das Skript fasst die Stock-Schalter nicht an
+  conf ''; mkfake 4350000 4200000 1 Charging 2000000 -500000; mkrestrict 1 500000; bg 1; bis 20 messungen 3
+  rstate "1/500000" && ok || bad "r2: fremde Einschränkung verändert [$(rst)]"; halt
+  # r3) restrict, Ladegrenze aus, die Schalter stehen noch auf "angehalten" (z. B. nach Absturz) -> Start gibt frei
+  mkfake 4000000 4200000; mkrestrict 1 0; bg 5; bis 10 rstate "0/1000000" && ok || bad "r3: Start hat das Laden nicht freigegeben [$(rst)]"; halt
+  # r5) restrict, Ladegrenze an, unter der Grenze: restrict_cur steht noch auf 0 (ließ sich beim Freigeben nicht
+  #     zurückstellen, weil der Treiber Werte über der Thermik-Grenze ablehnt) -> wird nachgeholt
+  conf "$LG"; mkfake 4000000 4200000 1 Charging 2000000 -300000; mkrestrict 0 0; bg 5
+  bis 10 rstate "0/1000000" && ok || bad "r5: restrict_cur nicht zurückgestellt [$(rst)]"; halt
+}
+
+t_schalter() {
+  # w1) Wirkprüfung: der Schalter steht auf "angehalten", aber der Akku wird weiter mit 2 A geladen (Roh-Strom
+  #     negativ) -> nach 2 Messungen freigeben, Grenze aus, ein Hinweis limit_failed, Status meldet limit failed
+  conf "$LG"; mkfake 4450000 4200000 1 Charging 2000000 -2000000; bg 1; bis 20 messungen 6
+  schalter 1 && ok || bad "w1: nicht freigegeben [$(cat "$NODE")]"
+  sagt "charge limit: charging did not stop, limit disabled" && ok || bad "w1: Ausgabe [$(cat "$OUT")]"
+  [ "$(cnt '--es kind notice --es reason limit_failed' "$C")" = 1 ] && ok || bad "w1: nicht genau ein Hinweis limit_failed"
+  hat '--es limit failed' && ok || bad "w1: Status ohne limit failed"
+  [ "$(cnt 'charge limit: paused at' "$OUT")" = 1 ] && ok || bad "w1: erneut angehalten [$(cat "$OUT")]"
+  grep -q 'limit failed: charging did not stop' "$CL" 2>/dev/null && ok || bad "w1: keine Zeile in charging.log [$(cat "$CL" 2>/dev/null)]"
+  # w1b) aus- und wieder einschalten -> neuer Versuch; diesmal wirkt der Schalter (Akkustrom positiv), es bleibt angehalten
+  conf ''; noch 2; strom 2000000 300000; : > "$C"; conf "$LG"
+  bis 10 schalter 0 && ok || bad "w1b: nach Aus und Ein kein neuer Versuch [$(cat "$OUT")]"
+  bis 10 hat '--es cable limit --es limit ok' && ok || bad "w1b: Status nicht wieder ok"; halt
+  # w2) der Schalter lässt sich weder setzen noch freigeben (hier: ein Ordner statt einer Datei) -> Review-Befund 5:
+  #     sofort aufgeben, als angehalten führen, weiter freizugeben versuchen und einen Wächter starten
+  mkfake 4350000 4200000 1 Charging 2000000 -300000; rm -f "$NODE"; mkdir "$NODE"; export GUARD_INTERVAL=1; bg 1; bis 20 messungen 4
+  sagt "charge limit: switch cannot be set or released, limit disabled" && ok || bad "w2: Ausgabe [$(cat "$OUT")]"
+  [ "$(cnt '--es kind notice --es reason limit_failed' "$C")" = 1 ] && ok || bad "w2: nicht genau ein Hinweis"
+  guard_running "$PIDF.guard" && ok || bad "w2: kein Wächter, obwohl das Freigeben scheiterte"
+  [ "$(cnt "charge limit: could not re-enable charging" "$OUT")" -ge 1 ] && ok || bad "w2: kein weiterer Freigabe-Versuch [$(cat "$OUT")]"
+  halt; unset GUARD_INTERVAL; rm -rf "$NODE"
+  # w3) Anhalten scheitert, Freigeben gelingt (restrict_cur lässt sich nicht schreiben) -> nach 2 Versuchen limit_failed,
+  #     das Laden bleibt frei
+  mkfake 4350000 4200000 1 Charging 2000000 -300000; mkrestrict 0 1000000; rm -f "$QB/restrict_cur"; mkdir "$QB/restrict_cur"; bg 1; bis 20 messungen 4
+  sagt "charge limit: switch cannot be set, limit disabled" && ok || bad "w3: Ausgabe [$(cat "$OUT")]"
+  [ "$(cat "$QB/restrict_chg")" = 0 ] && ok || bad "w3: restrict_chg nicht frei [$(cat "$QB/restrict_chg")]"; halt
+}
+
+t_ohne() {
+  # u1) kein Ladeschalter (weder LineageOS noch Stock), Ladegrenze an -> genau ein Hinweis limit_unsupported,
+  #     der Status meldet limit unsupported
+  conf "$LG"; mkfake 4350000 4200000 1 Charging 2000000 -300000; rm -f "$NODE"; bg 1; bis 20 messungen 4
+  [ "$(cnt '--es kind notice --es reason limit_unsupported' "$C")" = 1 ] && ok || bad "u1: nicht genau ein Hinweis"
+  hat '--es cable charging --es limit unsupported' && ok || bad "u1: Status ohne limit unsupported [$(cat "$C")]"
+  sagt "charge limit not supported on this device" && ok || bad "u1: Ausgabe [$(cat "$OUT")]"
+  # Review-Befund 8: ein Hinweis vibriert nicht (mit der App v7 käme sonst eine Vibration ohne Meldung)
+  hat '^cmd vibrator' && bad "u1: Hinweis hat vibriert" || ok; halt
+  # u2) kein Ladeschalter, Ladegrenze aus -> kein Hinweis; der Status meldet trotzdem limit unsupported
+  conf ''; mkfake 4000000 4200000; rm -f "$NODE"; bg 1; bis 20 messungen 2
+  hat '--es kind notice' && bad "u2: Hinweis trotz ausgeschalteter Grenze" || ok
+  hat '--es limit unsupported' && ok || bad "u2: Status ohne limit unsupported [$(cat "$C")]"; halt
+}
+
+t_strom1() {
+  # q1) v7: Kabel erkannt, kein Eingangsstrom (Befund 01.12.) -> nach 5 Messungen genau eine Warnung no_input
+  #     und genau eine Diagnosezeile in charging.log
+  mkfake 4000000 4200000 1 Charging -17000; bg 1; bis 30 messungen 8
+  [ "$(cnt '--es reason no_input' "$C")" = 1 ] && ok || bad "q1: nicht genau eine Warnung no_input [$(cnt no_input "$C")]"
+  [ "$(cnt 'no input: usb_type=.*moisture=' "$CL")" = 1 ] && ok || bad "q1: Diagnosezeile [$(cat "$CL" 2>/dev/null)]"; halt
+  # q2) nur 3 Messungen ohne Eingang, dann fließt Strom -> keine Warnung, keine Notiz
+  mkfake 4000000 4200000 1 Charging -17000; bg 1; bis 20 messungen 3; strom 2000000 -1500000; noch 5
+  hat no_input && bad "q2: Warnung trotz kurzem Einbruch" || ok
+  [ -s "$CL" ] && bad "q2: Notiz trotz kurzem Einbruch [$(cat "$CL")]" || ok; halt
+}
+t_strom2() {
+  # q3) Ladegrenze hat angehalten (4,35 V, Grenze 4,30 V), Eingang bei 0 -> keine Warnung no_input
+  conf "$LG"; mkfake 4350000 4200000 1 Charging -17000; bg 1; bis 30 messungen 7
+  hat no_input && bad "q3: Warnung während die Ladegrenze angehalten hat" || ok; halt
+  # q4) wie q1, danach Kabel ab -> Abschlusszeile "cable unplugged"
+  conf ''; mkfake 4000000 4200000 1 Charging -17000; bg 1; bis 30 hat no_input; abstecken; noch 2
+  grep -q 'no input ended after [0-9]* readings: cable unplugged' "$CL" 2>/dev/null && ok || bad "q4: Abschlusszeile [$(cat "$CL" 2>/dev/null)]"; halt
+  # q5) Review-Befund: fast voller Akku, Ladechip verweigert ("Not charging", Eingang 0, wie 28.11. 20:08) -> keine Warnung
+  mkfake 4386000 4200000 1 "Not charging" -17000; bg 1; bis 30 messungen 7
+  hat no_input && bad "q5: Fehlalarm bei fast vollem Akku" || ok
+  [ -s "$CL" ] && bad "q5: Notiz bei fast vollem Akku [$(cat "$CL")]" || ok; halt
+}
+
+# --- v9: Sparstufen ---------------------------------------------------------------------------------------------------
+t_sparen() {
+  # v1) Automatik an ab 20 %, Messwert 3,72 V (OCV 3733, Anzeige 20 %) -> Stufe 1
+  mkfake 3720000 4200000; conf 'saver_enabled=1\nsaver_pct=20\n'; bg 1
+  bis 10 ist "$STUFE1" && ok || bad "v1: Stufe 1 nicht vollständig [$(zustand)]"
+  bis 5 meldet "on ok" && ok || bad "v1: Status [$(letzter)]"
+  bis 5 guard_running "$PIDF.guard" && ok || bad "v1: kein Wächter"
+  # v2) die Anzeige steigt ohne Laden (Erholung nach Last): erst ab 30 % ist Schluss
+  volt 3750000; noch 6; ist "$STUFE1" && ok || bad "v2: bei 25 % schon aufgehört [$(zustand)]"
+  volt 3900000; bis 20 ist "$NORMAL" && ok || bad "v2: nicht zurück [$(zustand)]"
+  bis 5 meldet "off ok" && ok || bad "v2: Status [$(letzter)]"; halt
+  # v3) Extrem ab 10 %, Sparen aus: 3,68 V (OCV 3693, Anzeige 10 %) -> Stufe 2. Dann lädt es mit 2 A -> nach einer Runde Schluss
+  mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 1
+  bis 10 ist "$STUFE2" && ok || bad "v3: Stufe 2 nicht vollständig [$(zustand)]"
+  bis 5 meldet "extreme ok" && ok || bad "v3: Status [$(letzter)]"
+  noch 4; ist "$STUFE2" && ok || bad "v3: Extrem hält keine vier Runden [$(zustand)] [$(cat "$OUT")]"
+  kabel 2500000 -2000000; bis 10 ist "$NORMAL" && ok || bad "v3: beim Laden nicht aufgehört [$(zustand)]"
+  bis 5 meldet "off ok" && ok || bad "v3: Status beim Laden [$(letzter)]"
+  abstecken; noch 1; sv global.low_power | grep -q 0 && ok || bad "v3: Android hat den Energiesparmodus nach dem Abstecken zurückgeholt"
+  bis 10 ist "$STUFE2" && ok || bad "v3: nach dem Abstecken unter der Schwelle nicht wieder Stufe 2 [$(zustand)]"; halt
+  # v3b) beide Schwellen: bei 15 % Stufe 1, bei 10 % Stufe 2
+  mkfake 3700000 4200000; conf 'saver_enabled=1\nsaver_pct=20\nextreme_enabled=1\nextreme_pct=10\n'; bg 1
+  bis 10 ist "$STUFE1" && ok || bad "v3b: bei 15 % nicht Stufe 1 [$(zustand)]"
+  volt 3660000; bis 20 ist "$STUFE2" && ok || bad "v3b: bei 10 % nicht Stufe 2 [$(zustand)]"; halt
+}
+
+t_weck() {
+  # v4) Stufe 1 gilt, in der App ausschalten -> sofort alles zurück, nicht erst mit der nächsten Messung (Takt 30 s)
+  mkfake 3720000 4200000; conf 'saver_enabled=1\nsaver_pct=20\n'; bg 30; bis 10 ist "$STUFE1" && ok || bad "v4: Vorbedingung [$(zustand)]"; sleep 1
+  conf 'saver_enabled=0\n'; bis 4 ist "$NORMAL" && ok || bad "v4: nach dem Ausschalten nicht gleich zurück [$(zustand)]"
+  # v4b) und wieder ein, mit höherer Schwelle
+  conf 'saver_enabled=1\nsaver_pct=50\n'; bis 4 ist "$STUFE1" && ok || bad "v4b: nach dem Einschalten nicht gleich gespart [$(zustand)]"
+  [ "$(mess)" = 1 ] && ok || bad "v4: ein Weckruf hat gemessen [$(mess) Messungen]"; halt
+  # v5) fast leer (3,35 V), zehn schnelle Tipps: Ein Weckruf ist keine Messung -> kein Herunterfahren, eine Zeile in log.csv
+  # Die ersten fünf fasst die Anzeige zusammen, die anderen kommen einzeln an: "aus" muss auch gelten, während "ein" noch schaltet
+  mkfake 3350000 4200000; bg 30; bis 10 hat 'reason empty'; T0=$(date +%s); i=1
+  while [ $i -le 10 ]; do conf "extreme_request=$(( i % 2 ))\nextreme_request_id=$(( T0 + i ))\n"; [ $i -le 5 ] && sleep 0.1 || sleep 0.4; i=$((i+1)); done
+  bis 10 bearbeitet $(( T0 + 10 )) && ok || bad "v5: letzter Tipp nicht bearbeitet"; bis 8 ist "$NORMAL"; sleep 1
+  hat '^svc power' && bad "v5: Tippen hat das Handy heruntergefahren" || ok
+  [ "$(mess)" = 1 ] && ok || bad "v5: $(mess) statt 1 Messung in log.csv"
+  ist "$NORMAL" && ok || bad "v5: letzter Wunsch (aus) gilt nicht [$(zustand)]"; halt
+  # v5b) andere Dateien im selben Ordner wecken nicht
+  mkfake 4000000 4200000; conf ''; bg 30; bis 10 messungen 1; sleep 1; n=$(cnt '' "$C"); : > "$DIR/conf/limit.state"; sleep 1
+  [ "$(cnt '' "$C")" = "$n" ] && ok || bad "v5b: fremde Datei hat geweckt"; halt
+}
+
+bearbeitet() { grep -q "^req=$1\$" "$DIR/saver.state" 2>/dev/null; }                   # <nummer> – diesen Wunsch hat die Anzeige gelesen
+wunsch() { conf "${2:-}extreme_request=$1\nextreme_request_id=$(date +%s)\n"; }       # <1 ein | 0 aus> [weitere einstellungen]
+t_hand() {
+  # v6) von Hand ein bei 80 %, ohne Automatik -> Stufe 2 innerhalb weniger Sekunden, von Hand aus -> normal
+  mkfake 4180000 4200000; bg 30; bis 10 messungen 1; sleep 1
+  wunsch 1; bis 5 ist "$STUFE2" && ok || bad "v6: von Hand ein [$(zustand)]"; bis 5 meldet "extreme ok" && ok || bad "v6: Status [$(letzter)]"
+  sleep 1; wunsch 0; bis 5 ist "$NORMAL" && ok || bad "v6: von Hand aus [$(zustand)]"; bis 5 meldet "off ok" && ok || bad "v6: Status aus [$(letzter)]"; halt
+  # v6b) ein alter Wunsch in der Datei (Neustart, wiederhergestellte App) schaltet nichts
+  mkfake 4180000 4200000; conf "extreme_request=1\nextreme_request_id=$(( $(date +%s) - 600 ))\n"; bg 1; bis 20 messungen 2
+  ist "$NORMAL" && ok || bad "v6b: alter Wunsch hat geschaltet [$(zustand)]"; halt
+  # v6c) am Kabel lässt Android den Energiesparmodus nicht zu -> "ein" wird beantwortet, ändert aber nichts
+  mkfake 4000000 4200000 1 Charging 500000 100000; fake_plug; bg 30; bis 10 messungen 1; sleep 1; : > "$C"
+  wunsch 1; bis 5 meldet "off ok" && ok || bad "v6c: keine Antwort am Kabel [$(cat "$C")]"; ist "$NORMAL" && ok || bad "v6c: am Kabel geschaltet [$(zustand)]"; halt
+  # v6d) gerade geladen, abgesteckt und sofort "ein" getippt, noch vor der nächsten Messung -> gilt
+  mkfake 4000000 4200000 1 Charging 2500000 -2000000; fake_plug; conf ''; bg 30; bis 10 messungen 1; sleep 1; abstecken
+  wunsch 1; bis 5 ist "$STUFE2" && ok || bad "v6d: Tipp gleich nach dem Abstecken verpufft [$(zustand)]"; halt
+  # v6e) eigene App fehlt in Googles Liste -> nicht einschalten, genau ein Hinweis, Status app_missing; danach ergänzt -> geht
+  mkfake 4000000 4200000; echo '<map></map>' > "$FL_PREFS"; conf ''; bg 1; bis 10 messungen 1
+  wunsch 1; bis 10 hat 'reason extreme_app_missing' && ok || bad "v6e: kein Hinweis [$(cat "$C")]"; noch 2
+  [ "$(cnt 'reason extreme_app_missing' "$C")" = 1 ] && ok || bad "v6e: nicht genau ein Hinweis"
+  ist "$NORMAL" && meldet "off app_missing" && ok || bad "v6e: [$(zustand)] [$(letzter)]"
+  hat 'update_flipendo_mode:i:1' && bad "v6e: trotzdem eingeschaltet" || ok
+  echo '<map><boolean name="io.github.philpav.fallbackbatterygauge" value="true" /></map>' > "$FL_PREFS"
+  sleep 1; wunsch 1; bis 10 ist "$STUFE2" && ok || bad "v6e: nach dem Ergänzen der Liste [$(zustand)]"; halt
+  # v6f) die App wird entfernt oder ihr Speicher geleert, während Extrem von Hand läuft -> niemand könnte es mehr ausschalten: beenden
+  mkfake 4000000 4200000; conf ''; bg 1; bis 10 messungen 1; wunsch 1; bis 10 ist "$STUFE2"; rm -f "$AKKU_SETTINGS"
+  bis 10 ist "$NORMAL" && ok || bad "v6f: Extrem läuft ohne App weiter [$(zustand)]"; halt
+}
+
+t_laden() {
+  # v12) schwaches Kabel: 200 mA netto zählen nicht -> die Stufe bleibt; zweimal 400 mA in Folge -> normal
+  mkfake 3680000 4200000; conf 'saver_enabled=1\nsaver_pct=20\n'; bg 1; bis 10 ist "$STUFE1"; kabel 900000 -200000; noch 4
+  [ "$(cpu) $(sv system.screen_off_timeout)" = "$CPU_SAVE 30000" ] && ok || bad "v12: schwaches Kabel hat die Stufe beendet [$(zustand)]"
+  strom 1100000 -400000; bis 10 ist "$NORMAL" && ok || bad "v12: 400 mA netto beenden die Stufe nicht [$(zustand)]"
+  [ "$(sv global.low_power_sticky)" = 0 ] && [ "$(sv global.low_power_sticky_auto_disable_level)" = null ] && ok || bad "v12: Android merkt sich den Energiesparmodus noch"
+  # v12b) danach entlädt es am Kabel wieder: nach 5 Messungen gilt die Schwelle erneut, vorher nicht
+  strom 300000 500000; noch 3; ist "$NORMAL" && ok || bad "v12b: zu früh wieder gespart [$(zustand)]"
+  noch 5; [ "$(cpu)" = "$CPU_SAVE" ] && ok || bad "v12b: am entladenden Kabel nicht wieder gespart [$(zustand)]"; halt
+  # v13) nur ein Kabel ohne Strom (25.12., weißes Anker-Kabel): Stufe 2 bleibt, danach ohne Kabel wieder vollständig
+  mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 1; bis 10 ist "$STUFE2"; kabel -17000 400000; noch 3
+  [ "$(fl) $(cpu)" = "on $CPU_SAVE" ] && ok || bad "v13: totes Kabel hat den Extrem-Modus beendet [$(zustand)]"
+  abstecken; noch 2; ist "$STUFE2" && ok || bad "v13: nach dem Abstecken unvollständig [$(zustand)]"
+  grep -q 'by the user' "$OUT" && bad "v13: das Kabel wurde als Wunsch des Nutzers gedeutet [$(cat "$OUT")]" || ok; halt
+}
+
+t_ausnahme() {
+  # v7) der Nutzer schaltet Androids Energiesparmodus in Stufe 1 aus -> alles zurück, Pause bis zum nächsten Laden
+  mkfake 3700000 4200000; conf 'saver_enabled=1\nsaver_pct=20\n'; bg 1; bis 10 ist "$STUFE1"; noch 1
+  cmd power set-mode 0; bis 10 ist "$NORMAL" && ok || bad "v7: Bremsen bleiben [$(zustand)]"; noch 3
+  ist "$NORMAL" && ok || bad "v7: trotz Pause wieder gespart [$(zustand)]"
+  # ... auch über einen Neustart der Anzeige hinaus
+  halt; bg 1; noch 3; ist "$NORMAL" && ok || bad "v7: Pause nach Neustart vergessen [$(zustand)]"
+  # ... und spürbares Laden beendet sie
+  kabel 2500000 -2000000; noch 2; abstecken; bis 10 ist "$STUFE1" && ok || bad "v7: Pause endet nicht mit dem Laden [$(zustand)]"; halt
+  # v7b) von Hand aus schlägt die Automatik; Stufe 1 läuft weiter
+  mkfake 3680000 4200000; conf 'saver_enabled=1\nsaver_pct=20\nextreme_enabled=1\nextreme_pct=10\n'; bg 1; bis 10 ist "$STUFE2"; noch 1
+  wunsch 0 'saver_enabled=1\nsaver_pct=20\nextreme_enabled=1\nextreme_pct=10\n'; bis 10 ist "$STUFE1" && ok || bad "v7b: von Hand aus [$(zustand)]"
+  noch 3; ist "$STUFE1" && ok || bad "v7b: Automatik hat wieder eingeschaltet [$(zustand)]"; halt
+  # v7c) jemand stellt Googles eigene Auswahl während Stufe 2 um -> gilt wie "von Hand aus", der neue Wert bleibt
+  mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 1; bis 10 ist "$STUFE2"; noch 1
+  fl_select ask; bis 10 ist "$NORMAL" && ok || bad "v7c: [$(zustand)]"
+  noch 2; [ "$(fl_sel) $(fl)" = "ask off" ] && ok || bad "v7c: neue Auswahl überschrieben [$(fl_sel) $(fl)]"; halt
+  # v7d) die Datei mit der Auswahl fehlt, und die Einstellung dazu ist veraltet -> kein Grund, den Extrem-Modus zu beenden
+  mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; export FL_MODES="$FA/fehlt.xml"; bg 1; bis 10 ist "$STUFE2"; noch 4
+  ist "$STUFE2" && ok || bad "v7d: veraltete Auskunft für einen Wunsch des Nutzers gehalten [$(zustand)]"; halt; export FL_MODES="$FA/modes.xml"
+}
+
+t_ende() {
+  # v8) Modul im Root-Manager entfernt oder abgeschaltet -> sofort alles zurück, danach keine Stufe mehr
+  mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 30; bis 10 ist "$STUFE2" && ok || bad "v8: Vorbedingung [$(zustand)]"; sleep 1
+  : > "$AKKU_MODDIR/remove"; bis 5 ist "$NORMAL" && ok || bad "v8: nach dem Entfernen bleibt etwas verstellt [$(zustand)]"
+  wunsch 1; sleep 2; ist "$NORMAL" && ok || bad "v8: trotz Entfernen wieder geschaltet [$(zustand)]"; halt; rm -f "$AKKU_MODDIR/remove"
+  fehlt "$CLEAN" && ok || bad "v8: Aufräumskript bleibt liegen, obwohl alles zurückgenommen ist"
+  # v8b) abgeschaltet, aber Googles App antwortet nicht -> sofort ein Skript für den nächsten Start; klappt es doch noch, ist es weg
+  mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 2; bis 10 ist "$STUFE2"; : > "$FA/fl_dead"; : > "$AKKU_MODDIR/disable"
+  bis 5 test -x "$CLEAN" && ok || bad "v8b: kein Skript für den nächsten Start"
+  rm -f "$FA/fl_dead"; bis 10 ist "$NORMAL" && ok || bad "v8b: nicht zurückgenommen [$(zustand)]"
+  bis 3 fehlt "$CLEAN" && ok || bad "v8b: Skript bleibt liegen"; halt; rm -f "$AKKU_MODDIR/disable"
+  # v9) fünf Fehlmessungen in Folge -> alles zurück (vier nicht)
+  mkfake 3700000 4200000; conf 'saver_enabled=1\nsaver_pct=20\n'; bg 1; bis 10 ist "$STUFE1"; volt garbage; sleep 2
+  ist "$STUFE1" && ok || bad "v9: eine einzelne Fehlmessung beendet die Stufe [$(zustand)]"
+  bis 15 ist "$NORMAL" && ok || bad "v9: nach fünf Fehlmessungen nicht zurück [$(zustand)]"; halt
+  # v14) sauber beendet (TERM) -> alles zurück; hart beendet (kill -9) -> der Wächter räumt auf
+  mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 30; bis 10 ist "$STUFE2"; sleep 1; P=$BG; kill $P
+  bis 5 weg $P && ok || bad "v14: TERM wirkt nicht während des Wartens"; ist "$NORMAL" && ok || bad "v14: nach TERM [$(zustand)]"; halt
+  export GUARD_INTERVAL=1; mkfake 3680000 4200000; bg 30; bis 10 ist "$STUFE2"; bis 5 guard_running "$PIDF.guard"; kill -9 $BG; BG=""
+  bis 10 ist "$NORMAL" && ok || bad "v14: nach kill -9 hat der Wächter nicht aufgeräumt [$(zustand)]"; halt; unset GUARD_INTERVAL
+}
+
+t_haengt() {
+  # v10) Googles App hängt -> keine App pausiert, Stufe 1 läuft, die Messungen gehen weiter, nach drei Versuchen ist Ruhe
+  mkfake 3680000 4200000; : > "$FA/fl_hang"; conf 'saver_enabled=1\nsaver_pct=20\nextreme_enabled=1\nextreme_pct=10\n'; export SAVER_LIMIT=1; bg 1
+  bis 15 sagt "extreme mode did not start" && ok || bad "v10: Fehler nicht bemerkt [$(cat "$OUT")]"
+  bis 40 messungen 8 && ok || bad "v10: Messungen stocken [$(mess)]"
+  [ "$(cnt "extreme mode did not start" "$OUT")" = 3 ] && ok || bad "v10: $(cnt "extreme mode did not start" "$OUT") statt 3 Versuche"
+  # sie antwortet wieder: die nächste Runde bestätigt "aus"
+  rm -f "$FA/fl_hang"; bis 15 meldet "on ok" && ok || bad "v10: Status [$(letzter)]"; ist "$STUFE1" && ok || bad "v10: Stufe 1 [$(zustand)]"; halt
+  unset SAVER_LIMIT
+}
+
+t_uhr() {
+  # v19) der Akku ist leer, und die Uhr wird eine Stunde zurückgestellt -> die zweite Messung kommt trotzdem, das Handy fährt herunter
+  mkdir -p "$DIR/uhr"; echo 0 > "$DIR/uhr/zurueck"
+  printf '#!/system/bin/sh\n[ "$*" = +%%s ] || exec /system/bin/date "$@"\necho $(( $(/system/bin/date +%%s) - $(cat "%s") ))\n' "$DIR/uhr/zurueck" > "$DIR/uhr/date"
+  chmod 755 "$DIR/uhr/date"; mkfake 3350000 4200000; P=$PATH; PATH="$DIR/uhr:$PATH"; bg 4; PATH=$P
+  bis 10 hat 'reason empty '; sleep 1; echo 3600 > "$DIR/uhr/zurueck"
+  bis 15 hat '^svc power shutdown$' && ok || bad "v19: nach dem Zurückstellen der Uhr wird nicht mehr gemessen"; halt
+}
+
+t_ordner() {
+  # v18) die Daten der App wurden gelöscht: Der beobachtete Ordner ist ein neuer -> ab der nächsten Messung weckt ein Tipp wieder
+  mkfake 4000000 4200000; conf ''; bg 8; bis 10 messungen 1; sleep 1; rm -rf "$DIR/conf"; mkdir "$DIR/conf"; noch 1; sleep 1
+  wunsch 1; bis 4 ist "$STUFE2" && ok || bad "v18: Tipp weckt nicht mehr [$(zustand)]"; halt
+}
+
+t_aussen() {
+  # v15) der Wächter hat nach langem Hängen alles zurückgenommen, die Anzeige läuft aber wieder -> kein Wunsch des Nutzers, die Stufe
+  #      gilt wieder (Durchsicht 25.12.: Danach wurde bis zum nächsten Laden nicht mehr gespart)
+  mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 5; bis 10 ist "$STUFE2"; noch 1; sleep 1
+  ( export SAVER_STATE="$DIR/saver.state" CPUFREQ="$F/devices/system/cpu/cpufreq"; . "$DIR/saver_lib.sh"; saver_reset )
+  ist "$NORMAL" && ok || bad "v15: Vorbedingung [$(zustand)]"
+  bis 15 ist "$STUFE2" && ok || bad "v15: Stufe nicht wieder da [$(zustand)]"
+  sagt 'by the user' && bad "v15: dem Nutzer zugeschrieben [$(cat "$OUT")]" || ok; halt
+  # v17) in Stufe 2 wird die eigene App aus Googles Liste genommen -> Extrem endet, sonst wären Zahl und Warnungen weg; ein Hinweis
+  mkfake 3680000 4200000; bg 1; bis 10 ist "$STUFE2"; noch 1; echo '<map></map>' > "$FL_PREFS"
+  bis 10 ist "$NORMAL" && ok || bad "v17: Extrem läuft weiter [$(zustand)]"; noch 2
+  meldet "off app_missing" && [ "$(cnt 'reason extreme_app_missing' "$C")" = 1 ] && ok || bad "v17: Status [$(letzter)], $(cnt 'reason extreme_app_missing' "$C") Hinweise"; halt
+}
+
+t_warnung() {
+  # v16) Warnung und neue Stufe in derselben Runde -> die Warnung bleibt bis zur nächsten Messung stehen; ein Weckruf meldet sofort
+  mkfake 3700000 4200000; conf 'saver_enabled=1\nsaver_pct=15\n'; bg 30; bis 10 ist "$STUFE1"; sleep 1
+  zeigt 'kind warn --es reason low' && ok || bad "v16: Warnung sofort ersetzt [$(letzte)]"
+  conf 'saver_enabled=0\n'; bis 4 zeigt '--es saver off' && ok || bad "v16: Änderung in der App nicht gemeldet [$(letzte)]"; halt
+  # v16b) Wunsch, aber die eigene App fehlt in Googles Liste -> erst die Antwort (Status), dann der Hinweis, und der bleibt stehen
+  mkfake 4000000 4200000; echo '<map></map>' > "$FL_PREFS"; conf ''; bg 30; bis 10 messungen 1; sleep 1; : > "$C"
+  wunsch 1; bis 5 hat 'reason extreme_app_missing'; sleep 1
+  hat 'kind status' && zeigt 'kind notice --es reason extreme_app_missing' && ok || bad "v16b: Hinweis sofort ersetzt [$(cat "$C")]"; halt
+}
+
+getan() { fehlt "$FA/lp_user" && fehlt "$FA/lp_armed" && fehlt "$FA/fl_user" && fehlt "$FA/lp_fl"; }      # der nachgestellte Nutzer hat gehandelt
+mitten() { # <n> <stufe> – v21) der Nutzer schaltet Androids Energiesparmodus mitten in einem Durchlauf aus, vor der n-ten Abfrage
+  # -> das gilt immer (echtes Android 26.12.: Zwischen zwei Abfragen fiel es nicht auf, die nächste Runde schaltete ihn wieder ein)
+  mkfake 3700000 4200000; if [ "$2" = 1 ]; then conf 'saver_enabled=1\nsaver_pct=20\n'; else conf ''; fi
+  bg 1; bis 10 messungen 1; if [ "$2" = 1 ]; then bis 10 ist "$STUFE1"; else wunsch 1; bis 10 ist "$STUFE2"; fi
+  noch 1; echo "$1" > "$FA/lp_user"; bis 15 getan && ok || bad "v21 ($1): Vorbedingung"; noch 3
+  ist "$NORMAL" && ok || bad "v21: vor Abfrage $1 ausgeschaltet, Stufe $2 gilt wieder [$(zustand)]"
+  sagt 'battery saver turned off by the user' && ok || bad "v21: vor Abfrage $1 nicht als Wunsch erkannt [$(cat "$OUT")]"; halt
+}
+t_mitten1() {
+  mitten 1 1; mitten 2 1
+  # v25) die App speichert "ein", genau während die Anzeige die Einstellungen liest (vor dem 10. Zugriff auf die Datei) -> "ein"
+  # (26.12.: Wunsch und Nummer stammten aus zwei Fassungen der Datei, aus "ein" wurde "aus")
+  mkfake 4000000 4200000; conf ''; fake_conf "$AKKU_SETTINGS"; P=$PATH; PATH="$FA/lesen:$PATH"; bg 1; PATH=$P; bis 10 messungen 1
+  printf 'extreme_request=1\nextreme_request_id=%s\n' "$(( $(date +%s) + 20 ))" > "$FA/conf_neu"; echo 10 > "$FA/conf_user"
+  bis 30 fehlt "$FA/conf_neu" && ok || bad "v25: Vorbedingung"
+  bis 8 ist "$STUFE2" && ok || bad "v25: aus dem Tipp auf ein wurde etwas anderes [$(zustand)] [$(cat "$OUT")]"; halt
+}
+t_mitten2() {
+  mitten 3 2
+  # v22) er stellt Googles Auswahl um, genau während die Anzeige nachfragt -> der Extrem-Modus endet und bleibt aus
+  mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 1; bis 10 ist "$STUFE2"; noch 1; : > "$FA/fl_user"
+  bis 20 getan && ok || bad "v22: Vorbedingung"; noch 2
+  ist "$NORMAL" && [ "$(fl_sel)" = mild ] && ok || bad "v22: Umstellung überschrieben [$(zustand)] [$(fl_sel)]"; halt
+}
+t_mitten3() {
+  # v23) er schaltet den Energiesparmodus aus, während der Extrem-Modus an der Schwelle gerade startet -> Pause, kein neuer Versuch
+  mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; : > "$FA/lp_fl"; bg 1; bis 15 getan && ok || bad "v23: Vorbedingung"; noch 3
+  ist "$NORMAL" && sagt 'battery saver turned off by the user' && ok || bad "v23: gilt wieder [$(zustand)] [$(cat "$OUT")]"; halt
+  # v24) ... oder während die Anzeige beim laufenden Extrem-Modus nachfragt
+  mkfake 3680000 4200000; bg 1; bis 10 ist "$STUFE2"; noch 1; : > "$FA/lp_fl"; bis 20 getan && ok || bad "v24: Vorbedingung"; noch 3
+  ist "$NORMAL" && sagt 'battery saver turned off by the user' && ok || bad "v24: gilt wieder [$(zustand)] [$(cat "$OUT")]"; halt
+}
+
+spart() { [ "$(cpu)" = "$CPU_SAVE" ]; }
+t_start() {
+  # v20) Googles App hängt beim Einschalten, und genau dann stirbt die Anzeige -> der Wächter läuft schon und räumt auf
+  export GUARD_INTERVAL=1; mkfake 3680000 4200000; : > "$FA/fl_hang"; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 30; bis 10 spart
+  bis 3 guard_running "$PIDF.guard" && ok || bad "v20: kein Wächter, solange der Extrem-Modus startet"
+  kill -9 $BG; BG=""; rm -f "$FA/fl_hang"; bis 15 ist "$NORMAL" && ok || bad "v20: nicht aufgeräumt [$(zustand)]"; halt; unset GUARD_INTERVAL
+}
+
+t_app() {
+  # e) Status-Benachrichtigung kommt von der echten App (Zahl in der Statusleiste). Vorher die echte Anzeige stoppen und
+  #    aufräumen, dann einen Wert prüfen, den nur dieser Lauf erzeugt (4,31 V · kein Kabel).
+  AP=io.github.philpav.fallbackbatterygauge; PATH=${PATH#"$FA/bin:"}
+  WAS=0; akku_running $LIVE/pid && WAS=1; AKKU_DIR=$LIVE sh $LIVE/stop.sh >/dev/null 2>&1
+  am broadcast -f 0x20 -n $AP/.UpdateReceiver -a $AP.UPDATE --es kind cancel >/dev/null 2>&1; sleep 2
+  cmd notification list 2>/dev/null | grep -q "|$AP|1|" && bad "e: Vorbedingung, alte Status-Benachrichtigung noch da" || ok
+  mkfake 4300000 4200000; bg 3
+  da() { dumpsys notification --noredact 2>/dev/null | grep -A40 "pkg=$AP " | grep -q -E "4[.,]31 V"; }
+  bis 15 da && ok || bad "e: keine Status-Benachrichtigung der App mit den Werten dieses Laufs"; halt
+  am broadcast -f 0x20 -n $AP/.UpdateReceiver -a $AP.UPDATE --es kind cancel >/dev/null 2>&1
+  # ohne die Test-Einstellungen neu starten (die exportierten Variablen würden sonst vererbt)
+  [ $WAS = 1 ] && env -u AKKU_DIR -u PIDF -u LOG -u CHARGING_LOG -u AKKU_SETTINGS -u AKKU_MODDIR -u AKKU_SERVICED -u FL_PREFS -u FL_MODES -u SAVER_BUSYBOX -u SAVER_PAUSE \
+    sh $LIVE/start.sh >/dev/null 2>&1
+}
+
+"t_$GRP"; halt
+echo "ERG $pass $fail"

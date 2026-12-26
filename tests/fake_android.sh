@@ -1,0 +1,170 @@
+# shellcheck shell=sh
+# Nachgebautes Android für die Tests der Sparstufen (v9): settings, cmd, content, dumpsys, pm, su, am und svc als kleine
+# Skripte, dazu ein nachgestelltes cpufreq. Nichts davon fasst das echte Gerät an.
+#   . fake_android.sh; fake_android <ordner>
+# Einstellungen liegen als Dateien in <ordner>/s (<bereich>.<schlüssel>, fehlt die Datei, ist der Wert "null"), alle
+# schreibenden Aufrufe in <ordner>/calls, die Auswahl in Googles App in <ordner>/modes.xml (Befehl fl_select).
+# Schalter (Dateien in <ordner>):
+#   plugged     Kabel steckt          pending     Android merkt sich den Energiesparmodus für nach dem Abstecken
+#   fl_on       Extrem-Modus läuft    fl_dead     Googles App antwortet mit einem Fehler   fl_hang  sie hängt
+#   no_fl       Googles App fehlt     app_paused  die eigene App würde im Extrem-Modus pausiert
+#   pm_dead     der Paketdienst antwortet nicht               dead     settings und cmd antworten nicht (Android startet neu)
+#   reason      letzter Grund einer Änderung laut dumpsys power
+# Der Nutzer handelt mitten in einem Durchlauf der Anzeige (jeweils einmal, danach ist die Datei weg):
+#   lp_user     <n>: Er schaltet den Energiesparmodus aus, genau vor der n-ten Abfrage nach der nächsten Statusmeldung
+#   conf_user   <n>: Die App ersetzt <datei> durch conf_neu, genau vor dem n-ten Lesen nach der nächsten Statusmeldung.
+#               Vorher fake_conf <datei> aufrufen: Es stellt sed und cat bereit, die mitzählen.
+#   fl_user     Er stellt Googles Auswahl auf "nie", genau bevor die App das nächste Mal nach ihrem Zustand gefragt wird
+#   lp_fl       Er schaltet den Energiesparmodus aus, genau bevor die App das nächste Mal gerufen wird, und dieses ROM sagt es ihr
+
+fake_android() {  # <ordner> – legt die Befehle an und stellt sie vorn in den PATH
+  FA="$1"; mkdir -p "$FA/bin" "$FA/s"
+  cat > "$FA/bin/settings" <<END
+#!/bin/sh
+[ -f "$FA/dead" ] && exit 1
+if [ "\$1 \$3" = "get low_power" ] && [ -f "$FA/lp_armed" ]; then
+  n=\$(( \$(cat "$FA/lp_armed") - 1 )); echo \$n > "$FA/lp_armed"
+  if [ \$n -le 0 ]; then "$FA/bin/cmd" power set-mode 0; rm -f "$FA/lp_armed"; fi
+fi
+f="$FA/s/\$2.\$3"
+case "\$1" in
+  get) if [ -f "\$f" ]; then cat "\$f"; else echo null; fi ;;
+  put) echo "\$4" > "\$f"; echo "put \$3 \$4" >> "$FA/calls" ;;
+  delete) rm -f "\$f"; echo "delete \$3" >> "$FA/calls" ;;
+esac
+# Android prüft den gemerkten Energiesparmodus neu, sobald sich eine dieser Einstellungen ändert, und vergisst ihn, wenn er
+# abgewählt ist oder der gemeldete Ladestand (mit diesem Akku immer 60) die Schwelle erreicht
+case "\$1 \$3" in
+  "put low_power_sticky"*) if [ -f "$FA/pending" ] && [ -f "$FA/plugged" ]; then
+    st=\$(cat "$FA/s/global.low_power_sticky" 2>/dev/null)
+    en=\$(cat "$FA/s/global.low_power_sticky_auto_disable_enabled" 2>/dev/null)
+    lv=\$(cat "$FA/s/global.low_power_sticky_auto_disable_level" 2>/dev/null)
+    if [ "\$st" = 0 ] || { [ "\$en" != 0 ] && [ "\${lv:-90}" -le 60 ]; }; then
+      rm -f "$FA/pending"; echo 0 > "$FA/s/global.low_power_sticky"
+    fi
+  fi ;;
+esac
+exit 0
+END
+  cat > "$FA/bin/cmd" <<END
+#!/bin/sh
+echo "cmd \$*" >> "$FA/calls"
+[ -f "$FA/dead" ] && exit 1
+if [ "\$1 \$2" = "power set-mode" ] && [ ! -f "$FA/plugged" ]; then   # am Kabel lehnt Android ab
+  echo "\$3" > "$FA/s/global.low_power"; echo "\$3" > "$FA/s/global.low_power_sticky"
+  if [ "\$3" = 1 ]; then echo "Manual ON" > "$FA/reason"; else echo "Manual OFF" > "$FA/reason"; fi
+fi
+END
+  # Googles App hält die Auswahl in einer eigenen Datei. Die Einstellung extra_automatic_power_save_mode schreibt sie nur beim
+  # Hochfahren (am Gerät gemessen, 25.12.), deshalb bleibt sie hier auf ihrem alten Wert stehen.
+  cat > "$FA/bin/fl_select" <<END
+#!/bin/sh
+for k in mild ask aggressive; do
+  if [ "\$k" = "\$1" ]; then v=true; else v=false; fi
+  echo "    <boolean name=\"savings_mode_\${k}_key\" value=\"\$v\" />"
+done > "$FA/modes.xml"
+END
+  # Sie wertet nur beim Aufruf neu aus (Resurrected Remix sagt ihr nicht, wenn der Energiesparmodus endet)
+  cat > "$FA/bin/content" <<END
+#!/bin/sh
+echo "content \$*" >> "$FA/calls"
+[ -f "$FA/fl_hang" ] && exec sleep 30
+if [ -f "$FA/fl_dead" ] || [ -f "$FA/no_fl" ]; then echo "Error while accessing provider" >&2; exit 0; fi   # auch dann Rückgabewert 0 (am Gerät geprüft)
+if [ -f "$FA/lp_fl" ]; then rm -f "$FA/lp_fl" "$FA/fl_on"; "$FA/bin/cmd" power set-mode 0; fi
+case "\$*" in
+  *update_flipendo_mode:i:*)
+    a="\$*"; m=\${a##*:i:}
+    case "\$m" in 1) k=aggressive ;; 2) k=ask ;; *) k=mild ;; esac
+    "$FA/bin/fl_select" \$k
+    # Wie im Code der App: "jedes Mal fragen" beendet einen laufenden Extrem-Modus nicht, ohne Energiesparmodus endet er immer
+    case "\$m\$(cat "$FA/s/global.low_power" 2>/dev/null)" in 11) : > "$FA/fl_on" ;; 21) ;; *) rm -f "$FA/fl_on" ;; esac
+    echo "Result: Bundle[{}]" ;;
+  *get_flipendo_state*)
+    if [ -f "$FA/fl_user" ]; then rm -f "$FA/fl_user" "$FA/fl_on"; "$FA/bin/fl_select" mild; fi
+    a=false; s=false; grep -q 'aggressive_key" value="true"' "$FA/modes.xml" && a=true; [ -f "$FA/fl_on" ] && s=true
+    echo "Result: Bundle[{is_flipendo_aggressive=\$a, flipendo_state=\$s}]" ;;
+esac
+END
+  cat > "$FA/bin/dumpsys" <<END
+#!/bin/sh
+case "\$1" in
+  package) if [ -f "$FA/fl_on" ] && [ -f "$FA/app_paused" ]; then echo "    User 0: suspended=true"; else echo "    User 0: suspended=false"; fi ;;
+  power) echo "  mLastChangedStrReason=\$(cat "$FA/reason" 2>/dev/null)" ;;
+esac
+END
+  cat > "$FA/bin/pm" <<END
+#!/bin/sh
+[ -f "$FA/pm_dead" ] && exit 1
+case "\$2" in com.google.android.flipendo) [ -f "$FA/no_fl" ] && exit 1 ;; esac
+echo "package:/x.apk"
+END
+  printf '#!/bin/sh\n# su 2000 -c "<befehl>"\nshift 2; exec sh -c "$1"\n' > "$FA/bin/su"
+  for c in am svc fsync; do printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$c" "$FA" > "$FA/bin/$c"; done
+  # Die Zähler oben beginnen mit einer Statusmeldung, damit sie immer an derselben Stelle der Runde stehen
+  cat >> "$FA/bin/am" <<END
+case "\$*" in *"kind status"*) for x in lp conf; do [ -f "$FA/\${x}_user" ] && mv "$FA/\${x}_user" "$FA/\${x}_armed"; done ;; esac
+exit 0
+END
+  # Nur wo es kein echtes timeout gibt (macOS): ohne Zeitlimit ausführen
+  command -v timeout >/dev/null 2>&1 || printf '#!/bin/sh\nshift; exec "$@"\n' > "$FA/bin/timeout"
+  chmod 755 "$FA"/bin/*
+  PATH="$FA/bin:$PATH"; export PATH
+  SAVER_BUSYBOX=""; export SAVER_BUSYBOX    # nie die echte busybox eines Root-Managers benutzen
+  SAVER_PAUSE=0; export SAVER_PAUSE         # keine Wartezeiten im Test
+  FL_PREFS="$FA/list.xml"; FL_MODES="$FA/modes.xml"; export FL_PREFS FL_MODES
+  fake_reset
+}
+
+fake_reset() {    # Ausgangslage: Energiesparmodus aus, Abschaltzeit 60 s, eigene App in Googles Liste, kein Kabel
+  rm -rf "$FA/s" "$FA"/fl_* "$FA/plugged" "$FA/pending" "$FA/reason" "$FA/app_paused" "$FA/no_fl" "$FA/pm_dead" "$FA/dead" "$FA"/lp_* "$FA"/conf_*
+  mkdir -p "$FA/s"; : > "$FA/calls"
+  echo 0 > "$FA/s/global.low_power"; echo 60000 > "$FA/s/system.screen_off_timeout"
+  echo savings_mode_mild_key > "$FA/s/secure.extra_automatic_power_save_mode"; "$FA/bin/fl_select" mild
+  echo '<map><boolean name="io.github.philpav.fallbackbatterygauge" value="true" /></map>' > "$FL_PREFS"
+}
+
+fake_conf() {     # <datei> – sed und cat in <ordner>/lesen, die das Lesen dieser Datei mitzählen (siehe conf_user)
+  local t; mkdir -p "$FA/lesen"
+  for t in sed cat; do
+    cat > "$FA/lesen/$t" <<END
+#!/bin/sh
+case "\$*" in *"$1"*) if [ -f "$FA/conf_armed" ]; then
+  read -r n < "$FA/conf_armed"; n=\$(( n - 1 )); echo \$n > "$FA/conf_armed"
+  [ \$n -gt 0 ] || { rm -f "$FA/conf_armed"; mv "$FA/conf_neu" "$1"; }
+fi ;; esac
+exec $(command -v $t) "\$@"
+END
+  done
+  chmod 755 "$FA"/lesen/*
+}
+
+fake_cpufreq() {  # <ordner> – drei Kern-Gruppen wie beim Snapdragon 8 Gen 2, Obergrenze frei
+  local e p r m
+  FC="$1"
+  for e in 0:2016000:"1344000 1555200 2016000" 3:2803200:"1651200 2803200" 7:3187200:"1708800 3187200"; do
+    p=${e%%:*}; r=${e#*:}; m=${r%%:*}; mkdir -p "$FC/policy$p"
+    echo "$m" > "$FC/policy$p/cpuinfo_max_freq"; echo "$m" > "$FC/policy$p/scaling_max_freq"
+    echo "${r#*:} " > "$FC/policy$p/scaling_available_frequencies"
+  done
+}
+
+fake_plug() {     # Kabel an: Android beendet den Energiesparmodus und merkt ihn sich
+  : > "$FA/plugged"
+  if [ "$(sv global.low_power)" = 1 ]; then : > "$FA/pending"; echo "Plugged in" > "$FA/reason"; fi
+  echo 0 > "$FA/s/global.low_power"
+}
+fake_unplug() {   # Kabel ab: Android schaltet den gemerkten Energiesparmodus wieder ein
+  rm -f "$FA/plugged"
+  if [ -f "$FA/pending" ]; then rm -f "$FA/pending"; echo 1 > "$FA/s/global.low_power"; echo "Sticky restore" > "$FA/reason"; fi
+}
+
+beende() {        # <muster> – alle Prozesse hart beenden, deren Befehlszeile das Muster enthält. Nicht "pkill -9 -f": toybox wertet
+  # auch das "-9" als Suchmuster. Gleichzeitige Aufrufe beenden sich dann gegenseitig und lassen Prozesse übrig (26.12.).
+  local p; for p in $(pgrep -f "$1"); do kill -9 "$p" 2>/dev/null; done
+}
+sv() { cat "$FA/s/$1" 2>/dev/null || echo null; }                                   # Wert einer Einstellung
+cpu() { echo "$(cat "$FC/policy0/scaling_max_freq")/$(cat "$FC/policy3/scaling_max_freq")/$(cat "$FC/policy7/scaling_max_freq")"; }
+fl() { if [ -f "$FA/fl_on" ]; then echo on; else echo off; fi; }                     # läuft der Extrem-Modus?
+fl_sel() { sed -n 's/.*savings_mode_\([a-z]*\)_key" value="true".*/\1/p' "$FA/modes.xml"; }   # was ist in Googles App gewählt?
+# shellcheck disable=SC2034  # beide genutzt von den Tests, die diese Datei einbinden
+{ CPU_FREE=2016000/2803200/3187200; CPU_SAVE=1555200/1651200/1708800; }

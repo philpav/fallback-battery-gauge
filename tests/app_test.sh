@@ -30,7 +30,9 @@ PREV=$(cmd locale get-app-locales $P 2>/dev/null | sed -n 's/.*\[\(.*\)\].*/\1/p
 # Die Live-Anzeige schickt jede Minute ihren echten Status an dieselbe Benachrichtigung (ID 1)
 # und würde die Testwerte überschreiben: währenddessen anhalten, am Ende wieder starten.
 D=/data/local/tmp/akkuanzeige; . $D/akku_lib.sh
-WAS=0; akku_running $D/pid && WAS=1; sh $D/stop.sh >/dev/null 2>&1
+WAS=0; akku_running $D/pid && WAS=1; AKKU_DIR=$D sh $D/stop.sh >/dev/null 2>&1
+F=/data/user_de/0/$P/files
+stx() { send --es kind status --ei pct "$1" --ei mv "$2" --es cable "$3" --es limit ok --es saver "$4" --es extreme "$5"; }   # Status wie von Modul v9
 
 # p) App installiert, Receiver läuft auch vor dem ersten Entsperren (direct boot)
 dumpsys package $P 2>/dev/null | grep -qiE 'direct_?boot_?aware' && ok || bad "p: App fehlt oder nicht direct-boot-aware"
@@ -94,6 +96,26 @@ send --es kind status --ei pct 35 --ei mv 3790 --es cable none --es limit failed
 st 35 3790 none
 [ -e $LS ] && bad "h5: limit.state bleibt nach einem Status ohne limit" || ok
 
+# x1) v9: die geltende Sparstufe steht am Ende der zweiten Zeile; ohne Stufe steht dort nichts
+clear; stx 15 3713 none on ok
+seen "· saving power" && ok || bad "x1: Stufe 1 fehlt in der Benachrichtigung"
+[ "$(cat $F/saver.state 2>/dev/null)" = "ON OK" ] && ok || bad "x1: saver.state [$(cat $F/saver.state 2>/dev/null)]"
+stx 10 3693 none extreme ok
+seen "· extreme mode" && ok || bad "x1: Stufe 2 fehlt in der Benachrichtigung"
+stx 35 3790 none off ok
+rec | grep -qE "saving power|extreme mode" && bad "x1: Stufe steht noch da" || ok
+# x2) leer trotz Kabel, und die eigene App fehlt auf der Liste der wichtigen Apps
+wn empty_weak 0 3397
+seen "Battery empty despite the cable: shutting down in 1 minute" && ok || bad "x2: Text empty_weak"
+send --es kind notice --es reason extreme_app_missing --ei pct 10 --ei mv 3693
+seen "to the essential apps" && ok || bad "x2: Text extreme_app_missing"
+# x3) ein Modul bis v8 schickt die neuen Angaben nicht: Die App merkt sich, dass es veraltet ist
+st 35 3790 none
+[ "$(cat $F/saver.state 2>/dev/null)" = "OFF OLD_MODULE" ] && ok || bad "x3: saver.state [$(cat $F/saver.state 2>/dev/null)]"
+# x4) die Kachel ist bei Android angemeldet und nur für das System erreichbar
+cmd package query-services -a android.service.quicksettings.action.QS_TILE 2>/dev/null | grep -q "$P.ExtremeTileService" && ok || bad "x4: Kachel nicht angemeldet"
+dumpsys package $P 2>/dev/null | grep -q "BIND_QUICK_SETTINGS_TILE" && ok || bad "x4: Kachel ohne Schutz"
+
 # v) Nachricht eines v5-Moduls (fertige Texte) wird unverändert gezeigt
 clear; send --es kind status --ei pct 35 --es title "LEGACY 35" --es text x
 seen "LEGACY 35" && ok || bad "v: v5-Nachricht nicht angezeigt"
@@ -118,15 +140,27 @@ st 35 3790 none; wn low 15 3713; clear
 # s) App-Symbol: Launcher-Eintrag öffnet die Einstellungen
 cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>/dev/null | grep -q "$P" && ok || bad "s: kein App-Symbol (Launcher)"
 # h6) v8: steht fest, dass die Ladegrenze hier nicht geht, zeigen die Einstellungen das unter dem Schalter
-send --es kind status --ei pct 35 --ei mv 3790 --es cable none --es limit unsupported
+# x5) v9: "Extrem-Modus jetzt" schreibt einen Wunsch und zeigt den gemeldeten Zustand, nicht den Wunsch
+send --es kind status --ei pct 35 --ei mv 3790 --es cable none --es limit unsupported --es saver off --es extreme unsupported
 am start -W -n $P/.SettingsActivity >/dev/null 2>&1; sleep 2
 dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|ResumedActivity" | grep -q "$P/.SettingsActivity" && ok || bad "s: Einstellungen nicht im Vordergrund (Display entsperrt?)"
 UI=/data/local/tmp/akku_ui.xml; rm -f $UI; uiautomator dump $UI >/dev/null 2>&1
 grep -q "Not available on this device: the kernel has no charging switch." $UI 2>/dev/null && ok || bad "h6: Hinweis fehlt in den Einstellungen"
+dump() { rm -f $UI; uiautomator dump $UI >/dev/null 2>&1; }
+down() { input swipe 500 1800 500 500 200; sleep 1; dump; }                          # zum Ende des Bildschirms blättern
+down; grep -q "Save power automatically" $UI 2>/dev/null && ok || bad "x5: Einstellung zum Sparen fehlt"
+grep -q "Extreme mode: not available on this device." $UI 2>/dev/null && ok || bad "x5: Hinweis bei fehlendem Extrem-Modus"
+grep -q "Extreme mode now" $UI 2>/dev/null && bad "x5: Schalter trotz fehlendem Extrem-Modus" || ok
+# Der Bildschirm folgt dem nächsten Status von selbst: jetzt geht es, die eigene App fehlt aber auf der Liste
+stx 35 3790 none off app_missing; down
+grep -q "Extreme mode now" $UI 2>/dev/null && ok || bad "x5: Schalter erscheint nicht"
+grep -q "to the essential apps. Otherwise it would be paused, too." $UI 2>/dev/null && ok || bad "x5: Hinweis app_missing fehlt"
+stx 35 3790 none off ok; down
+grep -q "to the essential apps. Otherwise" $UI 2>/dev/null && bad "x5: Hinweis app_missing bleibt stehen" || ok
 rm -f $UI
 input keyevent KEYCODE_BACK
 clear
 
 lang "$PREV"
-[ $WAS = 1 ] && sh $D/start.sh >/dev/null 2>&1
+[ $WAS = 1 ] && AKKU_DIR=$D sh $D/start.sh >/dev/null 2>&1
 if [ $fail -eq 0 ]; then echo "PASS $pass"; else echo "FAILED $fail, PASS $pass"; fi

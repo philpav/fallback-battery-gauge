@@ -1,14 +1,17 @@
 #!/system/bin/sh
 # Akkuanzeige (Übergangslösung): schätzt den Ladestand aus der echten
-# Akkuspannung des PMIC und zeigt ihn als Benachrichtigung. Es schreibt nur den Ladeschalter, und nur für die Ladegrenze.
+# Akkuspannung des PMIC und zeigt ihn als Benachrichtigung. Es schreibt den Ladeschalter (nur für die Ladegrenze) und,
+# wenn in der App eingeschaltet, die Sparstufen (saver_lib.sh). Androids Akkuwerte ändert es nie.
 # Aufruf als root:  sh akkuanzeige.sh [--once] [--sysroot <pfad>]
 DIR="${AKKU_DIR:-/data/local/tmp/akkuanzeige}"
 . "$DIR/akku_lib.sh"
+SAVER_STATE="${SAVER_STATE:-$DIR/saver.state}"; export SAVER_STATE   # auch für den Wächter
+. "$DIR/saver_lib.sh"
 
 INTERVAL="${INTERVAL:-60}"
 LOG="${LOG:-$DIR/log.csv}"
 PIDF="${PIDF:-$DIR/pid}"
-SYS=/sys; ONCE=0
+SYS="${AKKU_SYSROOT:-/sys}"; ONCE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --once) ONCE=1 ;;
@@ -23,27 +26,33 @@ PS="$SYS/class/power_supply"
 QB="$SYS/class/qcom-battery"
 BACKEND=$(limit_backend "$QB")
 RCUR=""   # Variante restrict: Wert von restrict_cur vor dem Anhalten, wird beim Freigeben zurückgeschrieben
+# Prozessor-Obergrenzen der Sparstufen ebenfalls unter dem gewählten /sys (Tests), auch für den Wächter
+CPUFREQ="$SYS/devices/system/cpu/cpufreq"; export CPUFREQ
 # Einstellungen schreibt die App in ihren gerätegeschützten Speicher (lesbar vor dem ersten Entsperren)
 SETTINGS="${AKKU_SETTINGS:-/data/user_de/0/$APP_PKG/files/settings.conf}"
 # Diagnose bei "Kabel steckt, aber kein Ladestrom" (v7); wird nur angehängt, übersteht Neustarts
 CHLOG="${CHARGING_LOG:-$DIR/charging.log}"
-# Benachrichtigungen über die App „Akkuanzeige“: Zahl im Statusleisten-Symbol, Text, Warnungen.
+# Benachrichtigungen über die App „Akkuanzeige“ (app in akku_lib.sh): Zahl im Statusleisten-Symbol, Text, Warnungen.
 # Nur root darf ihr senden (Signatur-Berechtigung). Vibration und Herunterfahren hängen nicht von ihr ab.
 # Protokoll 2: nur Zahlen und Kennungen, die App macht daraus Texte in der eingestellten Sprache.
-app() {     # <extras...> – blockiert höchstens 15 s
-  timeout 15 am broadcast -f 0x20 -n "$APP_PKG/.UpdateReceiver" -a "$APP_PKG.UPDATE" "$@" >/dev/null 2>&1
-}
+# Status, Warnungen und Hinweise teilen sich eine Benachrichtigung, es bleibt die letzte. WARNT = in diesem Durchlauf ging schon
+# eine Warnung oder ein Hinweis hinaus (siehe saver_update).
 notify() {  # <pct, -1 = Fehlmessung> <mv, -1 = Fehlmessung> <cable none|charging|idle|limit> <limit ok|unsupported|failed>
-  # still, nicht wegwischbar; limit (v8) sagt der App, ob die Ladegrenze auf diesem Gerät geht
-  app --es kind status --ei pct "$1" --ei mv "$2" --es cable "$3" --es limit "$4"
+  # still, nicht wegwischbar; limit (v8) sagt der App, ob die Ladegrenze auf diesem Gerät geht. v9: saver ist die geltende
+  # Sparstufe, extreme sagt, ob Googles Extrem-Modus hier geht.
+  local st=off
+  case $STAGE in 1) st=on ;; 2) st=extreme ;; esac
+  app --es kind status --ei pct "$1" --ei mv "$2" --es cable "$3" --es limit "$4" --es saver $st --es extreme "$XST"
 }
-warn() {    # <reason low|empty|empty_noshutdown|no_input> <pct> <mv> – mit Ton (Kanal „Warnungen“) und Vibration
+warn() {    # <reason low|empty|empty_weak|empty_noshutdown|no_input> <pct> <mv> – mit Ton (Kanal „Warnungen“) und Vibration
+  WARNT=1
   app --es kind warn --es reason "$1" --ei pct "$2" --ei mv "$3"
   cmd vibrator_manager synced oneshot 800 >/dev/null 2>&1
 }
-notice() {  # <reason limit_unsupported|limit_failed> <pct> <mv> – Hinweis mit Ton aus dem Kanal "Warnungen" (v8)
+notice() {  # <reason limit_unsupported|limit_failed|extreme_app_missing> <pct> <mv> – Hinweis mit Ton aus dem Kanal "Warnungen" (v8)
   # Eine eigene Art: die App v7 ignoriert unbekannte Arten, einen unbekannten Grund für warn zeigt sie als "fast leer".
   # Ohne Vibration: mit der App v7 käme sonst eine Vibration ohne jede Meldung (Review 05.12.).
+  WARNT=1
   app --es kind notice --es reason "$1" --ei pct "$2" --ei mv "$3"
 }
 cancel() { app --es kind cancel; }
@@ -62,7 +71,7 @@ switch_diag() {   # Stand des Ladeschalters je Variante
     *) echo none ;;
   esac
 }
-start_guard() { setsid sh "$DIR/guard.sh" "$BACKEND" "$QB" "$PIDF" "$RCUR" </dev/null >/dev/null 2>&1 & }
+start_guard() { setsid sh "$DIR/guard.sh" "$BACKEND" "$QB" "$PIDF" "$RCUR" </dev/null >/dev/null 2>&1 3>&- & }
 rd() { cat "$1" 2>/dev/null; }
 
 measure() {  # setzt OK, V_MV, I_MA (Betrag), ICHG_MA (mit Vorzeichen, negativ = lädt), IIN_MA, ONLINE, STATUS, AND_UV
@@ -82,10 +91,11 @@ measure() {  # setzt OK, V_MV, I_MA (Betrag), ICHG_MA (mit Vorzeichen, negativ =
 if [ $ONCE = 0 ]; then
   if akku_running "$PIDF"; then echo "already running"; exit 1; fi
   echo $$ > "$PIDF"
-  # Beim Ende (auch durch stop.sh/TERM) das Laden nie angehalten zurücklassen
-  trap 'rm -f "$PIDF"; limit_reset "$BACKEND" "$QB" "$RCUR"' EXIT
+  # Beim Ende (auch durch stop.sh/TERM) weder das Laden angehalten noch eine Sparstufe zurücklassen
+  trap 'rm -f "$PIDF" "$PIDF.wake"; [ -n "$IPID" ] && kill "$IPID" 2>/dev/null; limit_reset "$BACKEND" "$QB" "$RCUR"; saver_reset' EXIT
   trap 'exit 0' TERM INT HUP
   limit_reset "$BACKEND" "$QB" || echo "charge limit: could not enable charging"
+  saver_reset || echo "saver: could not undo everything yet"
   [ -f "$LOG" ] || echo "zeit;v_mv;i_ma;iin_ma;online;status;ocv_mv;avg_mv;pct" > "$LOG"
   [ -n "$(pm path "$APP_PKG" 2>/dev/null)" ] || echo "app $APP_PKG missing: no notifications (vibration and shutdown still work)"
 fi
@@ -94,15 +104,235 @@ HIST=""; RETIRE=0; WARNED20=0; N=0; LOWC=0; PAUSED=0; RFAIL=0; NOSUP=0; NIC=0
 # Ladegrenze, v8: LFAIL = der Schalter wirkt nicht oder lässt sich nicht setzen (Grenze für diesen Lauf aus),
 # INEFF/PFAIL = Zähler dafür, NOTED = der Hinweis an die App ist für dieses Einschalten schon geschickt
 LFAIL=0; INEFF=0; PFAIL=0; NOTED=0
+
+# --- Sparstufen (v9). STAGE = geltende Stufe 0|1|2, XST = Extrem-Modus auf diesem Gerät ok|unsupported|app_missing.
+# L1/L2 = Schwelle 1/2 unterschritten (mit Abstand beim Verlassen), LATCH = am Kabel spürbar geladen, CC/DISC/BAD = Zähler der
+# Messrunden, MAN = Extrem von Hand ein. Bis zum nächsten Laden und über einen Neustart hinaus: HOLD = Pause (der Nutzer hat
+# den Energiesparmodus ausgeschaltet), XOFF = Extrem von Hand aus. XRUN = Extrem läuft (bestätigt), XBLK = es geht gerade
+# nicht (1 Fehler, 2 die eigene App fehlt in Googles Liste). XSEEN = der Modus, den Googles App nach dem Einschalten nennt.
+# XNOTE = der Hinweis auf die fehlende App steht an, XNOTED = er ging seit dem letzten Laden oder Wunsch schon hinaus.
+# LPSEEN = Androids Energiesparmodus war in dieser Stufe ohne Kabel schon an.
+STAGE=0; XST=ok; L1=0; L2=0; LATCH=0; CC=0; DISC=0; BAD=0; MAN=0; XRUN=0; XSEEN=""; XBLK=0; XFAIL=0; XNOTED=0; XN=0
+LPSEEN=0; LASTON=0; SPCT=""; IPID=""; WAKE=0; XNOTE=0
+HOLD=$(st_get hold); HOLD=${HOLD:-0}; XOFF=$(st_get xoff); XOFF=${XOFF:-0}; RL=$(st_get req); RL=${RL:-0}
+
+read_settings() {   # Einstellungen der App (jede Runde und nach jedem Weckruf neu, Ungültiges = Standard)
+  local c
+  c=$(cat "$SETTINGS" 2>/dev/null)      # nur einmal: Die App ersetzt die Datei in einem Schritt, so passen alle Werte zusammen
+  CL_ON=$(settings_get "$c" charge_limit_enabled 0 0 1)
+  CL_MV=$(settings_get "$c" charge_limit_mv 4300 4000 4400)
+  SD_ON=$(settings_get "$c" shutdown_enabled 1 0 1)
+  SD_MV=$(settings_get "$c" shutdown_mv "$SHUTDOWN_MV" 3200 3600)
+  SV_ON=$(settings_get "$c" saver_enabled 0 0 1)
+  SV_PCT=$(settings_get "$c" saver_pct 20 5 50)
+  EX_ON=$(settings_get "$c" extreme_enabled 0 0 1)
+  EX_PCT=$(settings_get "$c" extreme_pct 10 5 50)
+  RQ=$(settings_get "$c" extreme_request 0 0 1)
+  RQID=$(settings_get "$c" extreme_request_id 0 0 2147483647)
+}
+
+saver_count() {     # Zähler, nur in der Messrunde: Ein Weckruf ist keine Messung (zwei schnelle Tipps wären sonst zwei Messungen)
+  local was=$LATCH
+  if [ $OK != 1 ]; then BAD=$(( BAD + 1 )); return; fi
+  BAD=0; SPCT=$PCT
+  CC=$(charge_count $CC "$ONLINE" "$ICHG_MA")
+  if [ "$ONLINE" != 1 ]; then LATCH=0; DISC=0
+  elif [ "$CC" = 2 ]; then LATCH=1; DISC=0
+  elif [ $LATCH = 1 ] && [ "$ICHG_MA" -gt 0 ]; then
+    DISC=$(( DISC + 1 )); if [ $DISC -ge 5 ]; then LATCH=0; DISC=0; fi
+  else DISC=0; fi
+  if [ $LATCH = 1 ] && [ $was = 0 ]; then
+    # Es wird wieder geladen: alle Ausnahmen enden, und Android soll den Energiesparmodus nicht zurückholen
+    MAN=0; XBLK=0; XFAIL=0; XNOTED=0; HOLD=0; XOFF=0; st_del hold; st_del xoff
+    if [ "$SV_ON" = 1 ] || [ "$EX_ON" = 1 ]; then sticky_clear 0; fi
+  fi
+}
+
+saver_request() {   # <usb_online> – ein neuer Wunsch von Hand aus der App oder der Kachel
+  local new=0
+  [ -f "$SETTINGS" ] || MAN=0           # App entfernt oder ihr Speicher geleert: Von Hand könnte Extrem niemand mehr beenden
+  [ "$RQID" != "$RL" ] || return 0
+  req_new "$RQID" "$RL" "$(date +%s)" && new=1
+  RL=$RQID; st_put req "$RL"
+  [ $new = 1 ] || return 0
+  XBLK=0; XFAIL=0; XNOTED=0
+  if [ "$RQ" = 1 ]; then
+    [ "$1" = 1 ] && return 0          # am Kabel lässt Android den Energiesparmodus nicht zu
+    MAN=1; HOLD=0; XOFF=0; st_del hold; st_del xoff
+    echo "saver: extreme mode requested"
+  else
+    MAN=0; XOFF=1; st_put xoff 1; XRUN=0; ex_off 0
+    echo "saver: extreme mode turned off by the user"
+  fi
+}
+
+# Der Energiesparmodus war in dieser Stufe schon an und ist jetzt aus. Das kann mitten in einem Durchlauf geschehen (echtes Android
+# 26.12.: zwischen zwei Abfragen ausgeschaltet, eine Runde später war er wieder an). Deshalb schaltet ihn dann niemand wieder ein,
+# und auch der Extrem-Modus startet nicht neu, bis saver_user es am Anfang der nächsten Runde geklärt hat.
+lp_gone() { [ $LPSEEN = 1 ] && [ "$(lp_get)" = 0 ]; }
+
+saver_user() {      # <usb_online> – hat der Nutzer in Stufe 1 oder 2 selbst etwas umgestellt? Dann gilt das.
+  local m
+  if [ -z "$(st_get cpu)" ]; then
+    # Die Notiz fehlt: Der Wächter hat nach langem Hängen alles zurückgenommen. Das ist kein Wunsch, die Stufe gilt gleich wieder.
+    [ "$LPSEEN$XRUN" = 00 ] || echo "saver: undone from outside, applying again"
+    LPSEEN=0; XRUN=0; return
+  fi
+  if [ "$1" = 0 ] && lp_gone; then
+    # Android schaltet den Energiesparmodus auch selbst aus, wenn kurz ein Kabel steckte; das ist kein Wunsch des Nutzers
+    if ! q dumpsys power | grep -q 'mLastChangedStrReason=Plugged in'; then
+      HOLD=1; MAN=0; st_put hold 1; echo "saver: battery saver turned off by the user, pausing until charged"
+    fi
+    LPSEEN=0
+  fi
+  if [ $XRUN = 1 ]; then
+    # Eine andere Auswahl in Googles App zählt erst, wenn dort vorher die eigene Umstellung (1) zu sehen war. Sonst hielte das
+    # Skript eine veraltete Auskunft für einen Wunsch des Nutzers (25.12.: Extrem endete dadurch nach einer Runde von selbst).
+    m=$(fl_mode)
+    case "$XSEEN$m" in
+      10|12) MAN=0; XOFF=1; st_put xoff 1; echo "saver: extreme mode changed by the user" ;;
+      *1) XSEEN=1 ;;
+    esac
+  fi
+}
+
+saver_hint() { [ $XNOTED = 1 ] || { XNOTED=1; XNOTE=1; }; }   # die eigene App fehlt in Googles Liste: einmal darauf hinweisen
+
+saver_extreme() {   # <usb_online> – Stufe 2 ein- oder weiterführen; setzt STAGE. Am Kabel lässt sie sich nicht einschalten.
+  local rc
+  if [ $XRUN = 1 ]; then
+    XN=$(( XN + 1 ))
+    if [ "$1" = $LASTON ] && [ $(( XN % 5 )) != 0 ]; then STAGE=2; return; fi
+    if [ "$(fl_state)" = on ]; then STAGE=2; return; fi      # nach einem Kabelwechsel und alle 5 Runden nachsehen
+    # Gerade eben ausgeschaltet oder in Googles App umgestellt? Das nicht überschreiben, saver_user sieht es in der nächsten Runde
+    if lp_gone; then STAGE=2; return; fi
+    case "$XSEEN$(fl_mode)" in 10|12) STAGE=2; return ;; esac
+    XRUN=0
+  fi
+  [ "$1" = 0 ] || return
+  ex_on; rc=$?
+  if [ $rc = 1 ] && lp_gone; then return; fi                 # währenddessen ausgeschaltet: kein Fehler, ebenfalls saver_user
+  case $rc in
+    0) STAGE=2; XRUN=1; XN=0; XFAIL=0; XSEEN=$(fl_mode); return ;;
+    2) MAN=0
+       # Steht die App in der Liste und wurde trotzdem pausiert, hilft auch ein neuer Versuch nicht
+       if [ -r "$FL_PREFS" ] && fl_app_listed; then XBLK=1; else XBLK=2; fi
+       saver_hint ;;
+    *) XFAIL=$(( XFAIL + 1 )); MAN=0; [ $XFAIL -ge 3 ] && XBLK=1; echo "saver: extreme mode did not start" ;;
+  esac
+  [ $L1 = 1 ] || { brakes_off; STAGE=0; }                    # ohne Extrem gilt Stufe 1 oder gar keine
+}
+
+saver_step() {      # <messrunde 0|1> – Einstellungen, Wunsch und Stufe anwenden; setzt STAGE und XST
+  local on want
+  on=$(rd "$PS/usb/online"); [ "$on" = 1 ] || on=0
+  [ "$1" = 1 ] && saver_count
+  # Abgesteckt: sofort wieder schaltbar. Sonst liefe ein Tipp gleich nach dem Abstecken bis zur nächsten Messung ins Leere.
+  [ $on = 1 ] || LATCH=0
+  if [ -e "$AKKU_MODDIR/disable" ] || [ -e "$AKKU_MODDIR/remove" ]; then
+    MAN=0; want=0                      # Modul abgeschaltet oder zum Entfernen vorgemerkt: bis zum Neustart keine Stufe mehr
+    # Bestätigt Googles App das Ende nicht mehr vor dem Neustart, räumt danach ein Skript auf (hier wieder gelöscht, wenn alles frei ist)
+    if saver_dirty && [ ! -e "$SAVER_CLEAN" ]; then cleanup_write "$DIR"; fi
+  else
+    # Der Paketdienst antwortet kurz nach dem Booten manchmal noch nicht: nach einer Minute und dann alle 30 nachsehen
+    if [ $XST = unsupported ] && [ "$1" = 1 ] && [ $(( N % 30 )) = 2 ] && fl_installed; then XST=ok; fi
+    if [ $XST != unsupported ]; then
+      if fl_app_listed; then
+        XST=ok; if [ $XBLK = 2 ] && [ -r "$FL_PREFS" ]; then XBLK=0; XNOTED=0; fi
+      else
+        XST=app_missing
+        if [ $XRUN = 1 ]; then XBLK=2; saver_hint; fi        # in Stufe 2 aus der Liste genommen: Extrem endet in diesem Schritt
+      fi
+      [ $XBLK = 2 ] && XST=app_missing
+    fi
+    if [ $STAGE = 0 ]; then LPSEEN=0; else saver_user $on; fi
+    saver_request $on
+    if [ "$SV_ON" = 1 ] && [ -n "$SPCT" ]; then L1=$(hyst $L1 "$SPCT" "$SV_PCT"); else L1=0; fi
+    if [ "$EX_ON" = 1 ] && [ -n "$SPCT" ]; then L2=$(hyst $L2 "$SPCT" "$EX_PCT"); else L2=0; fi
+    [ $LATCH = 1 ] && { L1=0; L2=0; }
+    want=$(saver_want $LATCH $MAN "$HOLD" "$XOFF" $L1 $L2)
+    if [ "$want" = 2 ] && { [ $XST = unsupported ] || [ $XBLK != 0 ]; }; then MAN=0; want=$L1; fi
+    [ $BAD -ge 5 ] && want=0           # keine Messwerte mehr: weder Laden noch Schwelle erkennbar
+  fi
+  if [ "$want" -lt 2 ]; then XRUN=0; [ -n "$(st_get extreme)" ] && ex_off; fi   # misslingt es, versucht es die nächste Runde wieder
+  if [ "$want" -ge 1 ]; then
+    [ $STAGE = 0 ] && echo "saver: stage $want at ${SPCT:-?} %"
+    brakes_on $on $LPSEEN
+    STAGE=1
+    # Der Wächter läuft, bevor Googles App an der Reihe ist: Sie kann hängen, und dann darf auch ein Absturz nichts offen lassen
+    if saver_dirty && ! guard_running "$PIDF.guard"; then start_guard; fi
+    if [ $on = 1 ]; then LPSEEN=0; elif [ $LPSEEN = 0 ] && [ "$(lp_get)" = 1 ]; then LPSEEN=1; fi
+    [ "$want" = 2 ] && saver_extreme $on
+  elif [ $STAGE != 0 ] || saver_dirty; then
+    if saver_reset; then rm -f "$SAVER_CLEAN"; echo "saver: back to normal at ${SPCT:-?} %"; else echo "saver: could not undo everything yet"; fi
+    STAGE=0; LPSEEN=0
+  fi
+  # Gemeldet wird, was gilt: Extrem auch dann, wenn das Beenden noch nicht bestätigt ist oder Googles App auf "immer" steht
+  if [ "$want" -lt 2 ] && [ -n "$(st_get extreme)" ]; then STAGE=2
+  elif [ "$want" = 1 ] && [ $XST != unsupported ] && [ "$(fl_mode)" = 1 ] && [ "$(fl_state)" = on ]; then STAGE=2; fi
+  LASTON=$on
+}
+
+saver_update() {    # <messrunde 0|1> – Sparschritt; meldet der App sofort, wenn sich etwas geändert hat oder ein Wunsch kam
+  local old="$STAGE $XST" rl=$RL
+  XNOTE=0; saver_step "$1"
+  # Eine Warnung aus diesem Durchlauf bleibt bis zur nächsten Messung stehen, außer die App wartet auf die Antwort zu einem Wunsch
+  if [ "$RL" != "$rl" ] || { [ "$STAGE $XST" != "$old" ] && [ $WARNT = 0 ]; }; then notify "$NPCT" "$NMV" "$CABLE" "$LIM"; fi
+  [ $XNOTE = 0 ] || notice extreme_app_missing "$NPCT" "$NMV"
+}
+
+wake_start() {      # inotifyd weckt die Schleife, sobald die App die Einstellungen speichert oder das Modul abgeschaltet wird
+  local d m=""
+  d=${SETTINGS%/*}
+  command -v inotifyd >/dev/null 2>&1 && [ -d "$d" ] || return 0
+  [ -d "$AKKU_MODDIR" ] && m="$AKKU_MODDIR:n"
+  rm -f "$PIDF.wake"; mkfifo "$PIDF.wake" 2>/dev/null || return 0
+  exec 3<>"$PIDF.wake"
+  # shellcheck disable=SC2086  # $m ist leer oder genau ein Pfad ohne Leerzeichen
+  inotifyd - "$d:yw" $m > "$PIDF.wake" 2>/dev/null 3>&- &
+  IPID=$!; WAKE=1
+}
+
+wait_round() {      # <sekunden> – bis zur nächsten Messrunde. Ein Weckruf wendet nur Einstellungen, Wunsch und Stufe an.
+  local end rest L t n=0
+  end=$(( $(date +%s) + $1 ))
+  while :; do
+    rest=$(( end - $(date +%s) ))
+    [ $rest -gt 0 ] || return 0
+    [ $rest -gt "$1" ] && { rest=$1; end=$(( $(date +%s) + $1 )); }      # die Uhr wurde zurückgestellt
+    if [ $WAKE != 1 ]; then sleep $rest; return 0; fi
+    L=""; t=$(date +%s)
+    # shellcheck disable=SC3045  # read -t: das Gerät hat mksh
+    if read -t $rest L <&3 2>/dev/null; then
+      case "$L" in
+        # Ein beobachteter Ordner ist weg (Daten der App gelöscht, App neu installiert). Den neuen bemerkt nur ein neues
+        # inotifyd, das startet die nächste Runde.
+        x*) kill "$IPID" 2>/dev/null; WAKE=0; continue ;;
+        *"${SETTINGS##*/}"*|*disable|*remove) ;;
+        *) continue ;;
+      esac
+      # shellcheck disable=SC3045
+      while read -t 0.3 L <&3 2>/dev/null; do :; done        # ein Speichern löst drei Ereignisse aus
+      WARNT=0; read_settings; saver_update 0
+    elif [ $(( $(date +%s) - t )) -lt 1 ] && [ $rest -gt 1 ]; then
+      n=$(( n + 1 )); [ $n -ge 3 ] && WAKE=2                 # read kehrt sofort zurück: lieber schlafen als im Kreis laufen
+    fi
+  done
+}
+
+if [ $ONCE = 0 ]; then fl_installed || XST=unsupported; fi
+
 while :; do
-  N=$(( N + 1 ))
+  N=$(( N + 1 )); WARNT=0
   measure
   if [ $OK = 0 ]; then
     NPCT=-1; NMV=-1; CABLE=none; LINE="reading failed"
   else
-    CABLE=$(cable_state "$ONLINE" "$STATUS" "$IIN_MA")
-    CHG=0; [ "$CABLE" = charging ] && CHG=1
-    OCV=$(ocv_correct $V_MV $I_MA $CHG)
+    CABLE=$(cable_state "$ONLINE" "$STATUS" "$IIN_MA" "$ICHG_MA")
+    # v9: "lädt" nur bei Strom in den Akku; die Lastkorrektur folgt der echten Richtung des Akkustroms
+    CHG=0; net_charging "$ONLINE" "$IIN_MA" "$ICHG_MA" && CHG=1
+    INTO=0; [ "$ICHG_MA" -lt 0 ] && INTO=1
+    OCV=$(ocv_correct $V_MV $I_MA $INTO)
     set -- $HIST $OCV; while [ $# -gt 5 ]; do shift; done; HIST="$*"
     AVG=$(avg "$HIST"); PCT=$(round5 "$(soc_from_mv "$AVG")"); NPCT=$PCT; NMV=$AVG
     LINE="approx. $PCT % · $(fmt_volt $AVG) · $CABLE"
@@ -113,10 +343,7 @@ while :; do
 
   # Lebenszeichen für den Wächter, Einstellungen der App (jede Runde neu, Ungültiges = Standard)
   : > "$PIDF.hb" 2>/dev/null
-  CL_ON=$(settings_get "$SETTINGS" charge_limit_enabled 0 0 1)
-  CL_MV=$(settings_get "$SETTINGS" charge_limit_mv 4300 4000 4400)
-  SD_ON=$(settings_get "$SETTINGS" shutdown_enabled 1 0 1)
-  SD_MV=$(settings_get "$SETTINGS" shutdown_mv "$SHUTDOWN_MV" 3200 3600)
+  read_settings
 
   # Ladegrenze aus: ein gescheiterter Versuch ist vergessen. Beim nächsten Einschalten wird neu versucht und neu hingewiesen.
   if [ "$CL_ON" != 1 ]; then LFAIL=0; PFAIL=0; NOTED=0; NOSUP=0; fi
@@ -209,6 +436,7 @@ while :; do
   # Herunterfahren (Entladetest 29.11.: Android tut es mit diesem Akku nie, das Handy lief bis ~2,8 V).
   # Nach der ungeglätteten OCV (Befund 30.11.: der Durchschnitt kam unter Last zu spät):
   # 1. Durchlauf an/unter der Grenze warnen, 2. in Folge sauber herunterfahren – außer es lädt inzwischen.
+  # Ein steckendes Kabel allein zählt nicht als Laden (v9): Liefert es zu wenig, wird gewarnt und heruntergefahren.
   # Eine Fehlmessung dazwischen lässt den Zähler stehen.
   if [ $OK = 1 ]; then LOWC=$(low_count $LOWC $OCV $CHG "$SD_MV"); fi
   if [ $OK = 1 ] && [ $LOWC -ge 1 ] && [ "$SD_ON" != 1 ]; then
@@ -218,7 +446,7 @@ while :; do
     echo "battery empty: shutting down"
     svc power shutdown >/dev/null 2>&1; exit 0
   elif [ $OK = 1 ] && [ $LOWC = 1 ]; then
-    warn empty "$PCT" "$AVG"
+    if [ "$ONLINE" = 1 ]; then warn empty_weak "$PCT" "$AVG"; else warn empty "$PCT" "$AVG"; fi
   fi
 
   # Warnungen: einmal beim Unterschreiten von 20 %, unter 10 % alle 10 Durchläufe
@@ -236,5 +464,9 @@ while :; do
     cancel
     echo "battery readable again: display stopped"; exit 0
   fi
-  sleep "$INTERVAL"
+
+  # Sparstufen zuletzt: Keiner dieser Systemaufrufe darf das Herunterfahren bei leerem Akku aufhalten
+  saver_update 1
+  if [ $WAKE = 0 ] || { [ $WAKE = 1 ] && ! kill -0 "$IPID" 2>/dev/null; }; then WAKE=0; wake_start; fi
+  wait_round "$INTERVAL"
 done

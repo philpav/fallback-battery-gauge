@@ -9,10 +9,13 @@ AKKU_TABLE="${AKKU_TABLE:-4470:100 4300:90 4180:80 4075:70 3930:60 3870:50 3820:
 # Unter 3,40 V stecken nur noch ~2 % (~10 min).
 SHUTDOWN_MV="${SHUTDOWN_MV:-3400}"
 # Die App „Akkuanzeige“ zeigt die Schätzung (Zahl in der Statusleiste); sie ersetzt seit v5 Termux.
-# shellcheck disable=SC2034  # genutzt von akkuanzeige.sh und stop.sh, die diese Datei einbinden
 APP_PKG=io.github.philpav.fallbackbatterygauge
 # Innenwiderstand in Milliohm: aus Lastsprüngen im Probelauf 28.11. (2,5-A-Sprünge: 43 mOhm, Anstecken: 51 mOhm).
 R_MOHM="${R_MOHM:-45}"
+
+app() {           # <extras...> – Nachricht an die App, blockiert höchstens 15 s
+  timeout 15 am broadcast -f 0x20 -n "$APP_PKG/.UpdateReceiver" -a "$APP_PKG.UPDATE" "$@" >/dev/null 2>&1
+}
 
 is_num() {
   local n
@@ -47,9 +50,16 @@ avg() {           # "<wert> <wert> ..."
   [ $n -gt 0 ] && echo $(( s / n ))
 }
 
-cable_state() {   # <usb_online> <status> <iin_ma> -> none | charging | idle (Kennung für Protokoll 2)
+net_charging() {  # <usb_online> <iin_ma> <ichg_ma> – Exit 0 nur, wenn netto Strom in den Akku fließt (ichg negativ)
+  # Befund 20.12.: Am 0,45-A-Anschluss galt das Handy als "lädt", brauchte aber mehr, als hereinkam. Das
+  # Herunterfahren blieb deshalb aus, und der Akku fiel am Kabel bis auf 2,65 V.
+  [ "$1" = 1 ] && [ "$2" -gt 100 ] && [ "$3" -le -50 ]
+}
+
+cable_state() {   # <usb_online> <status> <iin_ma> [ichg_ma] -> none | charging | idle (Kennung für Protokoll 2)
+  # mit ichg_ma (v9): "charging" nur, wenn netto geladen wird
   if [ "$1" != 1 ]; then echo none
-  elif [ "$2" = Charging ] && [ "$3" -gt 100 ]; then echo charging
+  elif [ "$2" = Charging ] && [ "$3" -gt 100 ] && { [ -z "${4:-}" ] || net_charging "$1" "$3" "$4"; }; then echo charging
   else echo idle; fi
 }
 
@@ -85,16 +95,20 @@ really_readable() {  # <android voltage_now µV> <pmic mV> – Akku wieder lesba
   [ "$1" != 4200000 ] && agrees "$1" "$2"
 }
 
-low_count() {     # <bisher> <ocv mV, ungeglättet> <lädt 0|1> <grenze mV> -> Durchläufe in Folge an/unter der Grenze
+low_count() {     # <bisher> <ocv mV, ungeglättet> <lädt netto 0|1> <grenze mV> -> Durchläufe in Folge an/unter der Grenze
   # Befund 30.11.: der 5-Minuten-Durchschnitt reagierte unter Last 2-3 Minuten zu spät. 1 = warnen, 2 = herunterfahren.
   if [ "$3" = 1 ] || [ "$2" -gt "$4" ]; then echo 0; else echo $(( $1 + 1 )); fi
 }
 
 # --- Einstellungen der App und Ladegrenze (v6) ---
 
-settings_get() {  # <datei> <schlüssel> <standard> <min> <max> – Ungültiges oder Fehlendes gilt als Standard
-  local v
-  v=$(sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n 1)
+# Bekommt den Inhalt der Datei, nicht die Datei: Wer mehrere Werte braucht, liest nur einmal. Sonst stammen sie aus zwei Fassungen,
+# wenn die App gerade speichert (26.12.: Der Wunsch war noch der alte, seine Nummer schon die neue, aus "ein" wurde "aus").
+settings_get() {  # <inhalt> <schlüssel> <standard> <min> <max> – Ungültiges oder Fehlendes gilt als Standard, die letzte Zeile zählt
+  local nl v
+  nl='
+'
+  case "$nl$1" in *"$nl$2="*) v="$nl$1"; v=${v##*"$nl$2="}; v=${v%%"$nl"*} ;; *) v="" ;; esac
   # nur kanonische Zahlen: "01"/"00" (Text-Vergleich) und "04300" (oktal in dash/bash) gelten als ungültig
   case "$v" in ''|*[!0-9]*|0?*) echo "$3"; return ;; esac
   if [ "$v" -lt "$4" ] || [ "$v" -gt "$5" ]; then echo "$3"; else echo "$v"; fi
@@ -204,10 +218,9 @@ guard_running() { # <pid-datei> – Exit 0 nur, wenn die PID darin wirklich der 
   proc_is "$1" "guard.sh"
 }
 
-heartbeat_age() { # <datei> -> Sekunden seit der letzten Änderung; 999999, wenn sie fehlt
-  local m
-  m=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null) || { echo 999999; return; }
-  echo $(( $(date +%s) - m ))
+heartbeat() {     # <datei> -> Zeitpunkt der letzten Änderung, "none", wenn sie fehlt. Nur mit dem vorigen vergleichen, nie das
+  # Alter ausrechnen: Im Standby läuft die Uhr weiter, während alle Skripte schlafen.
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo none
 }
 
 noinput_count() { # <bisher> <kabel 0|1> <eingang mA> <angehalten 0|1> <ocv mV> -> Messungen in Folge ohne Ladestrom

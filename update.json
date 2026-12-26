@@ -1,6 +1,6 @@
 {
-  "version": "v8",
-  "versionCode": 8,
-  "zipUrl": "https://github.com/philpav/fallback-battery-gauge/releases/download/v8/fallback-battery-gauge-v8.zip",
+  "version": "v9",
+  "versionCode": 9,
+  "zipUrl": "https://github.com/philpav/fallback-battery-gauge/releases/download/v9/fallback-battery-gauge-v9.zip",
   "changelog": "https://raw.githubusercontent.com/philpav/fallback-battery-gauge/main/CHANGELOG.md"
 }
