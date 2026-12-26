@@ -71,6 +71,126 @@
             android:layout_marginVertical="16dp"
             android:background="?android:attr/listDivider" />
 
+        <!-- v9: power saving. Shown when the module is older than the app -->
+        <TextView
+            android:id="@+id/saver_old_module"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="@string/settings_old_module"
+            android:textColor="?android:attr/colorError"
+            android:visibility="gone" />
+
+        <Switch
+            android:id="@+id/saver"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/settings_saver"
+            android:textAppearance="?android:attr/textAppearanceMedium" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/settings_saver_at" />
+
+        <Spinner
+            android:id="@+id/saver_at"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="16dp"
+            android:background="?android:attr/listDivider" />
+
+        <!-- v9: takes the place of the section below on devices without Google's extreme battery saver -->
+        <TextView
+            android:id="@+id/extreme_unsupported"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="@string/settings_extreme_unsupported"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/extreme_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <Switch
+                android:id="@+id/extreme"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/settings_extreme"
+                android:textAppearance="?android:attr/textAppearanceMedium" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/settings_extreme_at" />
+
+            <Spinner
+                android:id="@+id/extreme_at"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp" />
+
+            <!-- Not restored after a rotation: that would count as a tap and send a request -->
+            <Switch
+                android:id="@+id/extreme_now"
+                android:saveEnabled="false"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:minHeight="48dp"
+                android:text="@string/settings_extreme_now"
+                android:textAppearance="?android:attr/textAppearanceMedium" />
+
+            <TextView
+                android:id="@+id/extreme_now_hint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:text="@string/settings_extreme_info" />
+
+            <!-- shown when this app is not one of the essential apps and would be paused, too -->
+            <TextView
+                android:id="@+id/extreme_app_missing"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:text="@string/settings_extreme_app_missing"
+                android:textColor="?android:attr/colorError"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/extreme_apps"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/settings_extreme_apps" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="16dp"
+            android:background="?android:attr/listDivider" />
+
         <Button
             android:id="@+id/language"
             style="?android:attr/borderlessButtonStyle"

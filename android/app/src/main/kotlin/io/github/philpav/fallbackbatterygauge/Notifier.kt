@@ -62,9 +62,9 @@ object Notifier {
 
     /**
      * The app's own language (set via the language page), applied explicitly: the update arrives in a
-     * receiver of an app without a running activity, possibly before the first unlock.
+     * receiver of an app without a running activity, possibly before the first unlock. The tile uses it, too.
      */
-    private fun localized(ctx: Context): Context {
+    fun localized(ctx: Context): Context {
         val locale = appLocaleOrNull {
             val list = ctx.getSystemService(LocaleManager::class.java).applicationLocales
             (0 until list.size()).map { list[it] }
@@ -98,10 +98,15 @@ object Notifier {
                             Cable.LIMIT -> R.string.cable_limit
                         },
                     )
+                    val stage = when (u.stage) {
+                        Stage.OFF -> ""
+                        Stage.ON -> " · " + ctx.getString(R.string.stage_saver)
+                        Stage.EXTREME -> " · " + ctx.getString(R.string.stage_extreme)
+                    }
                     Triple(
                         STATUS_CHANNEL,
                         ctx.getString(R.string.status_title, u.pct, verdict),
-                        ctx.getString(R.string.status_text, volt(u.mv), cable, time),
+                        ctx.getString(R.string.status_text, volt(u.mv), cable, time) + stage,
                     )
                 }
             is Update.Warn -> when (u.reason) {
@@ -114,6 +119,11 @@ object Notifier {
                     WARN_CHANNEL,
                     ctx.getString(R.string.warn_empty_title),
                     ctx.getString(R.string.warn_empty_text, volt(u.mv), time),
+                )
+                Reason.EMPTY_WEAK -> Triple(
+                    WARN_CHANNEL,
+                    ctx.getString(R.string.warn_empty_weak_title),
+                    ctx.getString(R.string.warn_empty_weak_text, volt(u.mv), time),
                 )
                 Reason.EMPTY_NOSHUTDOWN -> Triple(
                     WARN_CHANNEL,
@@ -136,6 +146,11 @@ object Notifier {
                     WARN_CHANNEL,
                     ctx.getString(R.string.notice_limit_failed_title),
                     ctx.getString(R.string.notice_limit_failed_text, time),
+                )
+                NoticeReason.EXTREME_APP_MISSING -> Triple(
+                    WARN_CHANNEL,
+                    ctx.getString(R.string.notice_extreme_app_missing_title),
+                    ctx.getString(R.string.notice_extreme_app_missing_text, time),
                 )
             }
             is Update.Legacy -> Triple(if (u.warn) WARN_CHANNEL else STATUS_CHANNEL, u.title, u.text)

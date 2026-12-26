@@ -3,11 +3,11 @@ package io.github.philpav.fallbackbatterygauge
 /** Cable state as reported by the module's script (protocol 2). */
 enum class Cable { NONE, CHARGING, IDLE, LIMIT }
 
-/** Why the script warns. */
-enum class Reason { LOW, EMPTY, EMPTY_NOSHUTDOWN, NO_INPUT }
+/** Why the script warns. EMPTY_WEAK (v9): the battery runs empty although a cable is connected. */
+enum class Reason { LOW, EMPTY, EMPTY_WEAK, EMPTY_NOSHUTDOWN, NO_INPUT }
 
 /** What the script points out without the battery being low (v8). */
-enum class NoticeReason { LIMIT_UNSUPPORTED, LIMIT_FAILED }
+enum class NoticeReason { LIMIT_UNSUPPORTED, LIMIT_FAILED, EXTREME_APP_MISSING }
 
 /** Whether the charge limit can work on this device; the script says so in every status (v8). */
 enum class LimitState { OK, UNSUPPORTED, FAILED }
@@ -18,7 +18,7 @@ enum class Verdict { NO_NEED, SOON, NOW }
 /** Display model of one broadcast from the script. */
 sealed interface Update {
     /** Regular reading; [pct] and [mv] are -1 when the reading failed. */
-    data class Status(val pct: Int, val mv: Int, val cable: Cable) : Update {
+    data class Status(val pct: Int, val mv: Int, val cable: Cable, val stage: Stage = Stage.OFF) : Update {
         val failed: Boolean get() = pct !in 0..100 || mv <= 0
     }
 
@@ -37,12 +37,21 @@ sealed interface Update {
 const val STATUS_TIMEOUT_MS: Long = 90L * 60 * 1000
 
 /** Turns the broadcast extras into a display model; `null` for a missing or unknown [kind]. */
-fun parseUpdate(kind: String?, pct: Int, mv: Int, cable: String?, reason: String?, title: String?, text: String?): Update? =
+fun parseUpdate(
+    kind: String?,
+    pct: Int,
+    mv: Int,
+    cable: String?,
+    reason: String?,
+    title: String?,
+    text: String?,
+    saver: String? = null,
+): Update? =
     when (kind) {
         "cancel" -> Update.Cancel
         "status", "warn" -> when {
             title != null -> Update.Legacy(kind == "warn", pct, title, text ?: "")
-            kind == "status" -> Update.Status(pct, mv, parseCable(cable))
+            kind == "status" -> Update.Status(pct, mv, parseCable(cable), parseStage(saver))
             else -> Update.Warn(parseReason(reason), pct, mv)
         }
         // v8. An unknown reason is ignored: a wrong hint would be worse than none.
@@ -59,6 +68,7 @@ private fun parseCable(cable: String?): Cable = when (cable) {
 
 private fun parseReason(reason: String?): Reason = when (reason) {
     "empty" -> Reason.EMPTY
+    "empty_weak" -> Reason.EMPTY_WEAK
     "empty_noshutdown" -> Reason.EMPTY_NOSHUTDOWN
     "no_input" -> Reason.NO_INPUT
     else -> Reason.LOW
@@ -67,6 +77,7 @@ private fun parseReason(reason: String?): Reason = when (reason) {
 private fun parseNoticeReason(reason: String?): NoticeReason? = when (reason) {
     "limit_unsupported" -> NoticeReason.LIMIT_UNSUPPORTED
     "limit_failed" -> NoticeReason.LIMIT_FAILED
+    "extreme_app_missing" -> NoticeReason.EXTREME_APP_MISSING
     else -> null
 }
 

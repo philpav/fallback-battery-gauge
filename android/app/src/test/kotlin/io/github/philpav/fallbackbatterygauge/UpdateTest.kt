@@ -21,6 +21,16 @@ class UpdateTest {
     @Test fun status_limitCable() =
         assertEquals(Cable.LIMIT, (parseUpdate("status", 90, 4337, "limit", null, null, null) as Update.Status).cable)
 
+    // v9: the stage that is really in effect
+    @Test fun status_stage() {
+        fun stage(saver: String?) = (parseUpdate("status", 15, 3713, "none", null, null, null, saver) as Update.Status).stage
+        assertEquals(Stage.OFF, stage("off"))
+        assertEquals(Stage.ON, stage("on"))
+        assertEquals(Stage.EXTREME, stage("extreme"))
+        assertEquals(Stage.OFF, stage(null)) // module v8 and older
+        assertEquals(Stage.OFF, stage("x"))
+    }
+
     @Test fun status_failed_whenPctMinus1() = assertTrue(Update.Status(-1, -1, Cable.NONE).failed)
 
     @Test fun status_failed_whenMvMissing() =
@@ -34,6 +44,10 @@ class UpdateTest {
 
     @Test fun warn_emptyNoShutdown() =
         assertEquals(Update.Warn(Reason.EMPTY_NOSHUTDOWN, 0, 3363), parseUpdate("warn", 0, 3363, null, "empty_noshutdown", null, null))
+
+    // v9: empty although a cable is connected (found 2026-12-20)
+    @Test fun warn_emptyWeak() =
+        assertEquals(Update.Warn(Reason.EMPTY_WEAK, 0, 3397), parseUpdate("warn", 0, 3397, null, "empty_weak", null, null))
 
     // v7: cable connected, but no current flows (found 2026-12-01)
     @Test fun warn_noInput() = assertEquals(Update.Warn(Reason.NO_INPUT, 18, 3700), parseUpdate("warn", 18, 3700, null, "no_input", null, null))
@@ -49,6 +63,11 @@ class UpdateTest {
     @Test fun notice_limitFailed() = assertEquals(
         Update.Notice(NoticeReason.LIMIT_FAILED, 90, 4337),
         parseUpdate("notice", 90, 4337, null, "limit_failed", null, null),
+    )
+
+    @Test fun notice_extremeAppMissing() = assertEquals(
+        Update.Notice(NoticeReason.EXTREME_APP_MISSING, 10, 3693),
+        parseUpdate("notice", 10, 3693, null, "extreme_app_missing", null, null),
     )
 
     // A wrong hint would be worse than none.

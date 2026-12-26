@@ -5,15 +5,29 @@ import java.io.File
 import java.util.Locale
 
 /**
- * What the user set on the settings screen. The module's script reads the same file every minute
- * (settings_get in akku_lib.sh) and treats anything invalid as the default.
+ * What the user set on the settings screen. The module's script reads the same file every minute, and since v9
+ * as soon as it is written (settings_get in akku_lib.sh). It treats anything invalid as the default.
  */
 data class Settings(
     val chargeLimitEnabled: Boolean = false,
     val chargeLimitMv: Int = 4300,
     val shutdownEnabled: Boolean = true,
     val shutdownMv: Int = 3400,
+    // v9: power saving below a level, and Google's extreme battery saver below another one or by hand
+    val saverEnabled: Boolean = false,
+    val saverPct: Int = 20,
+    val extremeEnabled: Boolean = false,
+    val extremePct: Int = 10,
+    val extremeRequest: Boolean = false,
+    val extremeRequestId: Long = 0,
 )
+
+/**
+ * "Extreme mode now" from the switch or the tile. The number is the time in Unix seconds: the script acts once per
+ * number and ignores requests older than two minutes, so neither a reboot nor a reinstall repeats an old one.
+ */
+fun Settings.withExtremeRequest(on: Boolean, nowSeconds: Long): Settings =
+    copy(extremeRequest = on, extremeRequestId = maxOf(nowSeconds, extremeRequestId + 1))
 
 /** Charge limit choices: millivolts to the approximate charge level of the module's voltage table. */
 val CHARGE_LIMIT_OPTIONS: List<Pair<Int, Int>> = listOf(4180 to 80, 4240 to 85, 4300 to 90, 4385 to 95)
@@ -21,11 +35,20 @@ val CHARGE_LIMIT_OPTIONS: List<Pair<Int, Int>> = listOf(4180 to 80, 4240 to 85, 
 /** Shutdown voltage choices in millivolts. */
 val SHUTDOWN_OPTIONS_MV: List<Int> = listOf(3300, 3350, 3400, 3450, 3500)
 
+/** Levels at which power saving can start. The estimate is rounded to 5 %, finer steps would be false precision. */
+val SAVER_OPTIONS_PCT: List<Int> = (5..50 step 5).toList()
+
 fun Settings.toConf(): String =
     "charge_limit_enabled=${if (chargeLimitEnabled) 1 else 0}\n" +
         "charge_limit_mv=$chargeLimitMv\n" +
         "shutdown_enabled=${if (shutdownEnabled) 1 else 0}\n" +
-        "shutdown_mv=$shutdownMv\n"
+        "shutdown_mv=$shutdownMv\n" +
+        "saver_enabled=${if (saverEnabled) 1 else 0}\n" +
+        "saver_pct=$saverPct\n" +
+        "extreme_enabled=${if (extremeEnabled) 1 else 0}\n" +
+        "extreme_pct=$extremePct\n" +
+        "extreme_request=${if (extremeRequest) 1 else 0}\n" +
+        "extreme_request_id=$extremeRequestId\n"
 
 /** Missing, invalid or unoffered values fall back to the default, field by field. */
 fun parseSettings(text: String?): Settings {
@@ -44,6 +67,12 @@ fun parseSettings(text: String?): Settings {
         chargeLimitMv = option("charge_limit_mv", CHARGE_LIMIT_OPTIONS.map { it.first }, d.chargeLimitMv),
         shutdownEnabled = flag("shutdown_enabled", d.shutdownEnabled),
         shutdownMv = option("shutdown_mv", SHUTDOWN_OPTIONS_MV, d.shutdownMv),
+        saverEnabled = flag("saver_enabled", d.saverEnabled),
+        saverPct = option("saver_pct", SAVER_OPTIONS_PCT, d.saverPct),
+        extremeEnabled = flag("extreme_enabled", d.extremeEnabled),
+        extremePct = option("extreme_pct", SAVER_OPTIONS_PCT, d.extremePct),
+        extremeRequest = flag("extreme_request", d.extremeRequest),
+        extremeRequestId = m["extreme_request_id"]?.toLongOrNull()?.takeIf { it in 0..Int.MAX_VALUE.toLong() } ?: d.extremeRequestId,
     )
 }
 
@@ -63,7 +92,20 @@ object SettingsStore {
 
     fun read(ctx: Context): Settings = parseSettings(runCatching { file(ctx).readText() }.getOrNull())
 
-    /** Atomic: the script never sees a half-written file. */
+    /**
+     * Read, change, write. The settings screen and the quick settings tile both change this file, and neither may
+     * bring back an old value of the other. Returns what is stored now.
+     */
+    @Synchronized
+    fun update(ctx: Context, change: (Settings) -> Settings): Settings {
+        val old = read(ctx)
+        val new = change(old)
+        if (new != old) write(ctx, new)
+        return new
+    }
+
+    /** Atomic: the script never sees a half-written file. Writing also wakes the script (v9). */
+    @Synchronized
     fun write(ctx: Context, settings: Settings) {
         val f = file(ctx)
         f.parentFile?.mkdirs()
