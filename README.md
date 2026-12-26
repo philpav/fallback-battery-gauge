@@ -6,8 +6,8 @@ A KernelSU module (tested with BakaSU) and a small companion app that
 estimate the battery charge level when the phone **cannot read the battery's
 fuel gauge**. This typically happens after fitting an aftermarket battery. The
 estimate appears as a number in the status bar. The module shuts the phone
-down cleanly when the battery is empty and can optionally stop charging at a
-limit.
+down cleanly when the battery is empty. Optionally it stops charging at a
+limit and saves power below a level you choose.
 
 Module ID on the device: `akkuanzeige`. App: `io.github.philpav.fallbackbatterygauge`,
 shown as „Fallback Battery Gauge“, „Akkuanzeige“ (German) or „电量估算“
@@ -21,8 +21,8 @@ fixed fallback values: 60 %, 4200 mV, 100 mA. As a result:
 - you never know whether you need to charge;
 - Android never shuts down at 0 %. The phone runs until the hardware cuts out
   at about 2.8 V, which is a hard power loss and a deep discharge every time;
-- Android's own charge limits do not work, because they rely on the fixed
-  60 %.
+- Android's own charge limits and its automatic battery saver do not work,
+  because they rely on the fixed 60 %.
 
 The real cell voltage and current are still readable from the PMIC. This
 module turns them into a usable estimate.
@@ -50,14 +50,21 @@ module turns them into a usable estimate.
   voltage, input current limit, moisture detection, battery health).
 - **Clean shutdown** (on by default, at 3.40 V):
   - Triggers when the load-corrected voltage is at or below the shutdown
-    voltage in two readings in a row and the phone is not charging.
+    voltage in two readings in a row and the battery is not being charged.
   - First a warning, one minute later `svc power shutdown`.
-  - Plugging in a charger that actually charges cancels it.
+  - Plugging in a charger that actually charges cancels it. A cable alone does
+    not (since v9): if the charger delivers less than the phone uses, the
+    module warns `Battery empty despite the cable` and shuts down as well.
 - **Charge limit** (off by default): stops charging at about 80, 85, 90 or
   95 % and resumes 100 mV below. See [Settings](#settings). It uses the
   kernel's charging switch: the one LineageOS-based ROMs have, or the two
   switches of Motorola's stock kernel. If the kernel has neither, or the
   switch has no effect, the app says so.
+- **Power saving** (off by default, since v9): below a level you choose, the
+  module turns on Android's battery saver, limits the CPU clock and shortens
+  the screen timeout. Below a second level, or whenever you tap the quick
+  settings tile „Extreme mode“, it also turns on Google's Extreme Battery
+  Saver. See [Power saving](#power-saving).
 - **Log**: one CSV line per reading in `/data/local/tmp/akkuanzeige/log.csv`.
 - **Self-retirement**: when Android reports real battery readings again (for
   example after a readable battery is fitted), the module removes its
@@ -77,12 +84,17 @@ Tap the app icon to open the settings:
 |---|---|---|
 | Charge limit | off | stop charging at ≈80 % (4.18 V), ≈85 % (4.24 V), ≈90 % (4.30 V) or ≈95 % (4.385 V) |
 | Shut down when empty | on | at 3.30, 3.35, 3.40, 3.45 or 3.50 V |
+| Save power automatically | off | from 5 to 50 % in steps of 5 (preset 20 %) |
+| Extreme mode automatically | off | from 5 to 50 % in steps of 5 (preset 10 %) |
+| Extreme mode now | off | on or off at any time, also as a quick settings tile |
+| Choose essential apps | – | opens Google's list of the apps that extreme mode leaves running |
 | Change language | phone language | opens Android's language page for the app |
 
 The app saves the settings in its device-protected storage
 (`/data/user_de/0/io.github.philpav.fallbackbatterygauge/files/settings.conf`),
 so the script can read them before the first unlock. The script reads them
-every minute; a missing or invalid value counts as the default.
+every minute, and since version 9 also as soon as the app saves them; a
+missing or invalid value counts as the default.
 
 **Charge limit.** When the load-corrected voltage reaches the limit while a
 cable is connected, the script pauses charging through the kernel's charging
@@ -126,9 +138,8 @@ Charging is always enabled again:
 
 If the display stops while charging is paused, a small watchdog
 (`guard.sh`) enables charging again: within about a minute if the display
-process is gone, after about 6 minutes if it hangs. A single late sign of life
-after deep sleep does not count. The watchdog notes what it did in
-`guard.log`. Only if both are killed at the same time does charging stay
+process is gone, after about 6 minutes if it hangs. Time the phone spends in
+deep sleep does not count. The watchdog notes what it did in `guard.log`. Only if both are killed at the same time does charging stay
 paused until the next boot.
 
 Leave the ROM's own charging control (LineageOS „Charging control“) and
@@ -138,6 +149,60 @@ or would fight over the switch.
 **Turning the shutdown off** asks first. Without it the phone runs until the
 hardware cuts out at about 2.8 V. Instead of shutting down, the module then
 warns `Battery empty: charge now` once and every 10 minutes after.
+
+## Power saving
+
+Since version 9, all of it off by default. Android cannot do this by itself
+with an unreadable battery: it always sees 60 %, so its battery saver never
+turns on automatically, and once turned on it comes back after every
+unplugging, because Android ends it only at 90 %. The module knows the real
+level.
+
+| Stage | When | What it does |
+|---|---|---|
+| Saving power | shown level at or below „Start saving at“ | Android's battery saver on; CPU clock at most 1.56/1.65/1.71 GHz (the ROM's own power saving values for the Snapdragon 8 Gen 2); screen timeout at most 30 seconds |
+| Extreme mode | shown level at or below „Start extreme mode at“, or turned on by hand | the same, plus Google's Extreme Battery Saver: pauses all apps except your essential ones |
+
+The stage in effect is shown at the end of the notification's second line.
+
+**When it ends.** Once the level has risen 10 points above the threshold, or
+as soon as the phone really charges: at least 1 A into the battery, or 0.3 A
+in two readings in a row. It then stays off while the cable is connected,
+unless the battery runs down again despite the cable. A cable that delivers
+nothing ends nothing. The module does not notice wireless charging; there only
+the level ends a stage. Android refuses its battery saver while a cable is
+connected; the module's own limits still work there.
+
+**By hand.** The tile „Extreme mode“ and the switch „Extreme mode now“ work at
+any level, and the module reacts within seconds. Turning it on needs an
+unplugged phone, turning it off always works. After turning it off by hand the
+automatic stays off until the next charge. The same goes for Android's own
+battery saver switch: if you turn it off, the module ends the stage and waits
+for the next charge. If you change the screen timeout meanwhile, your value
+stays.
+
+**Essential apps.** Paused apps show no notifications and do not ring.
+Google's own phone, messages, clock and camera apps, the Play Store and the
+launcher always keep running. Put your messenger, any other alarm clock and
+also this app on the list.
+Otherwise the number, the warnings and the tile would be paused, too, so the
+module does not turn extreme mode on without this app and tells you instead.
+
+**Everything is undone** when the stage ends, when the display stops, when you
+disable or remove the module and at boot. If the display crashes, the watchdog
+`guard.sh` does it. What was changed is noted in `saver.state` before every
+change. If the phone restarts before everything is undone, the rest is undone
+after the start, even if the module is disabled or removed by then. Turn both
+options off before you install a version older than 9: it does not know these
+notes.
+
+**Requirements.** Extreme mode needs Google's app
+`com.google.android.flipendo`, which ROMs with Pixel apps have. Without it the
+settings say „not available on this device“, and the first stage works alone.
+
+**How much it saves.** On the Edge+ 2023 the CPU limits saved about 5 % while
+scrolling (measured on 2026-12-25, ±2 points). Most of the effect is expected
+in standby, which has not been measured yet.
 
 ## How the estimate works
 
@@ -157,12 +222,13 @@ PMIC ──(sysfs, root)──▶ akkuanzeige.sh ──(am broadcast)──▶ a
                         │            └── settings.conf (written by the app)
                         ├─ warnings (vibration)
                         ├─ clean shutdown
-                        └─ charge limit (charging switch) + guard.sh
+                        ├─ charge limit (charging switch) ─┐
+                        └─ power saving (saver_lib.sh) ────┴─ watched by guard.sh
 ```
 
 The app only displays the result and edits the settings. All measuring and
 computing happens in the shell script (`module/files/akkuanzeige.sh`, logic in
-`akku_lib.sh`). Every 60 seconds it:
+`akku_lib.sh` and `saver_lib.sh`). Every 60 seconds it:
 
 1. **Reads** the cell voltage (`in_voltage_pm8550b_vbat_sns_qbg_input`), the
    battery current (`in_current_pm8550b_ichg_fb_input`) and the charger input
@@ -175,8 +241,9 @@ computing happens in the shell script (`module/files/akkuanzeige.sh`, logic in
    V + I·R when discharging and V − I·R when charging. R = 45 mΩ is the
    cell's internal resistance, measured from load steps. At a 2 A load the
    sag is 90 mV, which would otherwise read about 15–20 points too low. The
-   phone counts as charging only when a cable is connected, Android reports
-   `Charging` and more than 100 mA flow in.
+   direction is that of the battery current itself. The phone counts as
+   charging only when a cable is connected, Android reports `Charging`, more
+   than 100 mA flow in and at least 50 mA of it reach the battery.
 3. **Smooths** by averaging the last 5 corrected values, so the number does
    not jump with every load change. The shutdown and the charge limit use the
    unsmoothed value: under heavy load the average reacted 2–3 minutes too late.
@@ -196,14 +263,16 @@ computing happens in the shell script (`module/files/akkuanzeige.sh`, logic in
    ```sh
    am broadcast -f 0x20 -n io.github.philpav.fallbackbatterygauge/.UpdateReceiver \
      -a io.github.philpav.fallbackbatterygauge.UPDATE \
-     --es kind status --ei pct 70 --ei mv 3980 --es cable none --es limit ok
+     --es kind status --ei pct 70 --ei mv 3980 --es cable none --es limit ok --es saver off --es extreme ok
      # cable: none|charging|idle|limit   limit: ok|unsupported|failed (can the charge limit work here?)
+     # saver: off|on|extreme (stage in effect)   extreme: ok|unsupported|app_missing
    ```
 
-   Warnings use `--es kind warn --es reason low|empty|empty_noshutdown|no_input`,
-   hints about the charge limit use
-   `--es kind notice --es reason limit_unsupported|limit_failed`, and
-   `--es kind cancel` removes the notification.
+   Warnings use
+   `--es kind warn --es reason low|empty|empty_weak|empty_noshutdown|no_input`,
+   hints use
+   `--es kind notice --es reason limit_unsupported|limit_failed|extreme_app_missing`,
+   and `--es kind cancel` removes the notification.
 
 ### Accuracy
 
@@ -233,8 +302,9 @@ You need `in_voltage_pm8550b_vbat_sns_qbg_input`,
 Without them the installation stops with „Unsupported device“.
 
 - **Tested:** Motorola Edge+ 2023 (XT2301-1, `rtwo`) with an aftermarket
-  „PC51“ battery, on EvolutionX (Android 17, root: BakaSU) and on Motorola's
-  stock ROM (Android 16, `W1TRS36H.56-13-1-5`, root: KernelSU Next).
+  „PC51“ battery, on EvolutionX (Android 17, root: BakaSU), on Motorola's
+  stock ROM (Android 16, `W1TRS36H.56-13-1-5`, root: KernelSU Next) and on
+  Resurrected Remix (Android 17, root: KernelSU Next).
 - **Probably works, untested:** the same phone sold as Edge 40 Pro or
   moto X40 (Chinese model, 4600 mAh battery). The percentages then come from a
   different cell and are only approximate.
@@ -246,6 +316,8 @@ Without them the installation stops with „Unsupported device“.
   not available on this device“, and `akkuanzeige.out` says
   `charge limit not supported on this device`. The display, the warnings and
   the shutdown do not depend on it.
+- **Extreme mode:** needs a ROM with Google's Extreme Battery Saver
+  (`com.google.android.flipendo`). Tested on Resurrected Remix (Android 17).
 - Other phones need other channel names and, above all, their own voltage
   table (see [Adapting to another cell](#adapting-to-another-cell)).
 
@@ -269,8 +341,9 @@ Without them the installation stops with „Unsupported device“.
      grants the permission.
    - Without an APK argument, it takes the APK from the branch's latest
      successful CI run.
-3. Optional: tap the app icon to set the charge limit, the shutdown voltage
-   or the language.
+3. Optional: tap the app icon to set the charge limit, the shutdown voltage,
+   power saving or the language. The tile „Extreme mode“ can be added in the
+   quick settings editor.
 
 The root manager reports new module versions by itself (`updateJson`). Always
 update the module and the app together.
@@ -283,8 +356,9 @@ Release APKs are signed with the certificate whose SHA-256 fingerprint is
 `20:D9:A5:E0:BE:4C:33:A0:16:08:39:ED:54:DC:40:34:E3:13:72:0D:FD:67:BB:A4:5A:96:38:CC:C3:89:A5:29`.
 Updates install over an older version only with the same key.
 
-Uninstall the module in the root manager (`uninstall.sh` stops the display
-and enables charging) and the app like any app. The log stays in
+Uninstall the module in the root manager and the app like any app. The module
+ends a power saving stage as soon as you mark it for removal, and enables
+charging at the latest at the next boot. The log stays in
 `/data/local/tmp/akkuanzeige/` until you delete it.
 
 ## Language
@@ -314,13 +388,15 @@ precision than there is.
 
 **Does it drain the battery?**
 It reads a few files once a minute and holds no wakelock, so the phone still
-goes into deep sleep normally.
+goes into deep sleep normally. Between readings it waits for a change of the
+settings file without using the CPU.
 
 **Why is the time in the notification sometimes old?**
 Without a wakelock the loop pauses while the phone is in deep sleep. The time
-in the second line is the time of the last reading. The longest gap seen in
-testing was 57 minutes. If nothing arrives for 90 minutes, the notification
-disappears rather than showing a stale number.
+in the second line is the time of the last reading. The longest gap seen so far
+was 92 minutes, on a phone that lay still at night. If nothing arrives for 90
+minutes, the notification disappears rather than showing a stale number; the
+next reading brings it back.
 
 **Does it work before the first unlock after a reboot?**
 Yes. The module starts the display about 20 seconds after boot completes, the
@@ -329,9 +405,13 @@ device-protected storage.
 
 **Can it shut the phone down while charging?**
 No. It shuts down only when the load-corrected voltage is at or below the
-shutdown voltage in two readings in a row and the phone is not charging.
-Plugging in a charger within the minute after the warning cancels the
-shutdown, as long as more than 100 mA actually flow in.
+shutdown voltage in two readings in a row and the battery is not being
+charged. Plugging in a charger within the minute after the warning cancels the
+shutdown, as long as current actually reaches the battery. With a weak source
+that delivers less than the phone uses, the battery keeps running down. Up to
+version 8 the module took that for charging, and on 2026-12-20 the cell fell to
+2.65 V with the cable connected. Since version 9 it warns
+`Battery empty despite the cable` and shuts down.
 
 **Why shut down at 3.40 V?**
 Below 3.40 V only about 2 % (around 10 minutes of normal use, less under heavy
@@ -353,6 +433,10 @@ which also puts less stress on the cell.
 The watchdog `guard.sh` enables charging again within about a minute (about
 6 minutes if the display hangs instead of dying). Every boot also starts with
 charging enabled.
+
+**What if the display dies while extreme mode is on?**
+The same watchdog turns it off again and undoes the other changes within about
+a minute. Nothing stays paused after a reboot either.
 
 **How do I change the language?**
 Tap the app icon, then „Change language“ (see [Language](#language)).
@@ -385,6 +469,7 @@ cd /data/local/tmp/akkuanzeige
 cat akkuanzeige.out service.out   # start messages, charge limit changes, errors
 cat guard.log                     # what the charge-limit watchdog did
 cat charging.log                  # cases of "cable connected, no current" with diagnostics
+cat saver.state                   # what power saving has changed and will undo (missing: nothing)
 tail -3 log.csv                   # the last readings, one per minute
 sh akkuanzeige.sh --once          # one reading, e.g. "approx. 70 % · 3.98 V · none"
 sh stop.sh; sh start.sh           # restart the display
@@ -428,17 +513,20 @@ See [Supported devices](#supported-devices).
   [Adapting to another cell](#adapting-to-another-cell)).
 
 **`plugged in, NOT charging`**
-A cable is detected, but less than 100 mA flow in. With an unreadable
+A cable is detected, but less than 100 mA flow in, or the battery runs down
+despite the cable because the source delivers too little. With an unreadable
 battery the charger can stop and start by itself; on the Edge+ 2023 it
 reports "Over voltage" while it stops. The `iin_ma` column of `log.csv` shows
 the input current over time.
 
 **`Charging not working: re-plug the cable`**
 A cable is detected and Android may even say "Charging", but for about
-5 minutes no current has flowed in. On the Edge+ 2023 this happened once for
-72 minutes at a wall charger; unplugging and re-plugging fixed it at once.
-Re-plug the cable, try another cable or charger, and check that the USB port
-is dry (Motorola blocks charging when it detects moisture). `charging.log`
+5 minutes no current has flowed in. On the Edge+ 2023 with the unreadable
+battery this happened with chargers that negotiate PPS fast charging, among
+them the original one, and with one particular cable. Another charger (plain
+USB, 5 V) or another cable helped, re-plugging often did not. Also check that
+the USB port is dry (Motorola blocks charging when it detects moisture).
+`charging.log`
 records the charger type, USB voltage, moisture status and health of each
 case, which helps to find the cause.
 
@@ -456,6 +544,18 @@ although it should not:
   `sh stop.sh`. Each of these enables charging again;
 - `guard: charging re-enabled (…)` in `guard.log` means the watchdog had to
   step in.
+
+**Apps stay paused or silent**
+Extreme mode is on: the notification's second line ends with `extreme mode`.
+Turn it off with the tile or with „Extreme mode now“, or run `sh stop.sh`.
+If apps are paused although the module says nothing about extreme mode, turn
+it off directly, as root:
+`su 2000 -c 'content call --uri content://com.google.android.flipendo.api --method update_flipendo_mode_method --extra update_flipendo_mode:i:0'`.
+
+**The tile says „Module not responding“**
+The display script did not answer within 5 seconds. It is not running, or
+Google's app is slow to start; in that case the tile corrects itself shortly
+after. See „No number in the status bar“ above for how to restart the display.
 
 **The phone switched off unexpectedly**
 After restarting, look at the last lines of `log.csv`.
@@ -497,26 +597,32 @@ out, then count the charge in `log.csv`. For the expected accuracy, see
 module/            contents of the installable zip
   module.prop
   customize.sh     install check: aborts on devices without the PMIC channels
-  service.sh       copies the scripts to /data/local/tmp/akkuanzeige at boot, enables charging, starts the display
-  uninstall.sh
+  service.sh       copies the scripts to /data/local/tmp/akkuanzeige at boot, undoes leftovers, starts the display
+  uninstall.sh     runs at the boot after removal; leaves a one-time cleanup script if a stage is still open
   files/
     akku_lib.sh    the logic (integer only), unit-tested
-    akkuanzeige.sh measure → estimate → charge limit → notify → shutdown loop (60 s)
-    guard.sh       watchdog: enables charging if the display dies while it is paused
+    saver_lib.sh   power saving: decisions, state file, switching and undoing
+    akkuanzeige.sh measure → estimate → charge limit → notify → shutdown → power saving loop (60 s)
+    guard.sh       watchdog: enables charging and ends power saving if the display dies
     start.sh / stop.sh
 android/           the companion app (Kotlin, no AndroidX, no internet)
   app/src/main/…   UpdateReceiver (root-only), Notifier (number icon), Update (display model),
-                   SettingsActivity + Settings (settings.conf), texts in values/, values-de/, values-zh-rCN/
+                   SettingsActivity + Settings (settings.conf), Saver + ExtremeTileService (extreme mode by hand),
+                   texts in values/, values-de/, values-zh-rCN/
   app/src/test/…   unit tests (display model, settings, translations), run in CI
 update.json        version info for the root manager's update check
 tests/
-  akku_test.sh        unit tests, run on the device and in CI
+  akku_test.sh        unit tests, run on the device and in CI; also runs the next two
+  saver_test.sh       power saving against a simulated Android
+  check_uninstall.sh  removal during a power saving stage
+  fake_android.sh     the simulated Android (settings, battery saver, Google's app, CPU limits)
   guard_test.sh       watchdog tests, device and CI
   check_customize.sh  install check, CI
   check_meta.sh       module.prop and update.json, CI
   app_test.sh         the app on the phone: languages, one notification, root-only, settings screen
-  akkuanzeige_test.sh integration tests with fake sysfs (incl. charge limit), device only
-  check_*.sh          stop and boot checks, device only
+  akkuanzeige_test.sh integration tests with fake sysfs (charge limit, power saving), device only
+  check_stop.sh, check_module.sh  stop and boot checks, device only
+  real_test.sh        extreme mode on the real Android, device only, started by hand
 scripts/
   build.sh               reproducible module zip into dist/
   device-test.sh         runs all tests on the phone via adb
@@ -531,15 +637,23 @@ scripts/
 AKKU_DIR=module/files sh tests/akku_test.sh     # unit tests, any POSIX shell with `local`
 AKKU_DIR=module/files sh tests/guard_test.sh    # watchdog (Linux/Android; also runs on macOS)
 sh tests/check_customize.sh && sh tests/check_meta.sh
-sh scripts/device-test.sh                       # full suite on a rooted phone (adb)
+sh scripts/device-test.sh                       # full suite on a rooted phone (adb), about 40 seconds
+sh scripts/device-test.sh --app                 # the same, plus the real app
+sh scripts/device-test.sh --real                # only the ways out of extreme mode, on the real Android
 ```
 
-`device-test.sh` pushes the scripts into the live directory, stops and
-restarts the display, briefly posts test notifications (with sound) and opens
-the settings screen, so keep the phone unlocked. The integration tests
-replace `svc`, `cmd`, `am` and `pm` with fakes and use a fake charging
-switch, so they never shut the phone down or stop real charging. The app must
-be installed (`sh scripts/install-app.sh`).
+`device-test.sh` runs everything in its own directory, all suites at the same
+time, against a simulated `/sys` and Android. The live display keeps running,
+no setting of the phone is changed, and nothing shuts down or stops real
+charging. With `--app` it also tests the installed app: it pauses the display
+for about two minutes, posts test notifications (with sound) and opens the
+settings screen, so keep the phone unlocked. Install the app before
+(`sh scripts/install-app.sh`).
+
+`--real` simulates only the battery readings. It turns extreme mode on and off
+in every way the module knows and checks each time that no app stays paused.
+Real apps are paused again and again for about two minutes, and nothing needs
+to be installed.
 
 CI runs:
 - ShellCheck;
@@ -557,10 +671,14 @@ Module and app share one version: the app reads it from
 ## Limitations
 
 - The script does not hold a wakelock. In deep sleep, readings and therefore
-  the shutdown can come late. Idle drain is low, so this mostly matters
-  little.
-- Wireless charging is treated as "no cable"; the charge limit does not act on
-  it.
+  the shutdown and the power saving stages can come late. Idle drain is low,
+  so this mostly matters little.
+- The CPU limits of power saving are values for the Snapdragon 8 Gen 2. A CPU
+  group that does not know its value is left alone. Do not combine them with
+  another tool that limits the CPU clock: when a stage ends, the module sets
+  every group back to its hardware maximum.
+- Wireless charging is treated as "no cable": the charge limit does not act on
+  it, and it does not end a power saving stage.
 - Up to version 7 the charge limit does not work on Motorola's stock ROM,
   because its kernel lacks the LineageOS charging switch. Version 8 uses the
   stock kernel's own switches (see [Supported devices](#supported-devices)).
@@ -569,7 +687,8 @@ Module and app share one version: the app reads it from
 ## Disclaimer
 
 Use at your own risk; the software comes without any warranty (see
-[LICENSE](LICENSE)). The module shuts the phone down and can stop charging.
+[LICENSE](LICENSE)). The module shuts the phone down, can stop charging and can
+pause apps, alarms included.
 Charging an aftermarket cell to 4.48 V has not been assessed. It was
 developed for one phone and one battery. Issues are welcome, but support is
 not promised.
@@ -591,16 +710,30 @@ Ein Tipp auf das App-Symbol öffnet die Einstellungen:
   Ladegrenze auf dem Stock-ROM nicht.
 - **Herunterfahren:** Standard an. Einstellbar von 3,30 bis 3,50 V,
   abschaltbar nach einer Rückfrage.
+- **Automatisch sparen** (seit Version 9): Standard aus. Ab dem gewählten
+  Stand schaltet das Modul Androids Energiesparmodus ein, begrenzt den
+  Prozessortakt und verkürzt die Abschaltzeit des Bildschirms auf höchstens
+  30 Sekunden. 10 Punkte darüber oder sobald es richtig lädt, ist alles
+  wieder wie vorher.
+- **Extrem-Modus** (seit Version 9): Googles Extrem-Energiesparmodus, ab einem
+  zweiten Stand oder jederzeit von Hand, auch als Kachel in den
+  Schnelleinstellungen. Er pausiert alle Apps außer den wichtigen. Pausierte
+  Apps melden sich nicht und wecken dich nicht. „Akkuanzeige“ muss auf der
+  Liste der wichtigen Apps stehen. Er braucht ein ROM mit Googles
+  Extrem-Energiesparmodus.
 - **Sprache:** Deutsch, Englisch oder vereinfachtes Chinesisch. Ohne eigene
   Wahl folgt die App der Handysprache.
 
-Stirbt die Anzeige, während das Laden angehalten ist, gibt ein Wächter es
-innerhalb etwa einer Minute wieder frei. Hängt die Anzeige nur, dauert es etwa
-sechs Minuten.
+Seit Version 9 zählt ein steckendes Kabel nicht mehr als Laden, wenn der Akku
+trotzdem leerer wird. Dann warnt das Modul und fährt das Handy sauber herunter.
 
-Getestet ist alles nur auf dem Motorola Edge+ 2023 (`rtwo`), unter EvolutionX
-und unter Motorolas Stock-ROM. Die Nutzung
-erfolgt auf eigene Gefahr.
+Stirbt die Anzeige, während das Laden angehalten ist oder gespart wird, macht
+ein Wächter das innerhalb etwa einer Minute rückgängig. Hängt die Anzeige nur,
+dauert es etwa sechs Minuten.
+
+Getestet ist alles nur auf dem Motorola Edge+ 2023 (`rtwo`), unter EvolutionX,
+Motorolas Stock-ROM und Resurrected Remix. Die Nutzung erfolgt auf eigene
+Gefahr.
 
 ## License
 

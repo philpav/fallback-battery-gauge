@@ -4,6 +4,56 @@ All notable changes to this module are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions are the module's `versionCode`.
 
+## [9] - unreleased
+
+### Added
+- Power saving below a level you choose (off by default, 5–50 %): Android's
+  battery saver, CPU clock at most 1.56/1.65/1.71 GHz and a screen timeout of
+  at most 30 seconds. It ends 10 points above the threshold or as soon as the
+  phone really charges. Android cannot do this itself with an unreadable
+  battery, because it always sees 60 %.
+- Extreme mode: Google's Extreme Battery Saver below a second level (off by
+  default) or by hand at any time, with a switch in the settings and a quick
+  settings tile. Needs a ROM with `com.google.android.flipendo`.
+- The module makes sure that it never pauses its own app: without it on the
+  list of essential apps, extreme mode stays off and the app says why.
+- The stage in effect is shown in the notification's second line.
+- The script reacts as soon as the app saves the settings, instead of at the
+  next reading. Such a wake-up is not a reading: counters and `log.csv` do not
+  change.
+
+### Fixed
+- A connected cable no longer counts as charging while the battery runs down.
+  With a weak source (0.45 A, less than the phone used) the module neither
+  warned nor shut down; on 2026-12-20 the cell fell to 2.65 V. Now it warns
+  „Battery empty despite the cable“ and shuts down. The status says „plugged
+  in, NOT charging“ in that case, and the load correction follows the direction
+  of the battery current.
+- The watchdog counts missed signs of life instead of comparing clock times. In
+  deep sleep the clock runs on while both scripts sleep, so a healthy display
+  could look like a hanging one.
+- `stop.sh` waits until the display has really ended.
+- README: re-plugging the cable was not what ended the charging failure of
+  2026-12-01; another power source was.
+
+### Changed
+- `guard.sh` also undoes power saving if the display dies or hangs. If the
+  display is gone, it then removes the notification instead of leaving the last
+  number there.
+- Leftovers of a power saving stage are undone after a restart, too, even if the
+  module has been disabled or removed (one-time script in `service.d`).
+- Protocol: every status carries `--es saver off|on|extreme` and
+  `--es extreme ok|unsupported|app_missing`; new warning reason `empty_weak`,
+  new hint reason `extreme_app_missing`.
+- `device-test.sh` runs all suites at the same time in their own directory
+  (about 40 seconds) and leaves the live display and the phone's settings
+  alone; `--app` adds the tests of the installed app.
+
+### Compatibility
+- Module v9 with app v8: power saving stays off, and the new warning appears
+  as „almost empty“. Module v8 with app v9: the settings ask for a module
+  update. Update both together.
+
 ## [8] - 2026-12-05
 
 ### Added
