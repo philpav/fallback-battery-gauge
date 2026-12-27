@@ -45,9 +45,12 @@ module turns them into a usable estimate.
 - **Charging check** (since v7): if a cable is connected but no current flows
   in for 5 readings in a row (about 5 minutes) while the battery is below about
   80 % (4.20 V), it warns
-  `Charging not working: re-plug the cable` and repeats every 30 minutes. Each
-  case is written to `charging.log` with diagnostic values (charger type, USB
-  voltage, input current limit, moisture detection, battery health).
+  `Charging not working: re-plug the cable` and repeats every 30 minutes. Since
+  v9 this also covers a cable that only powers the phone while nothing reaches
+  the battery. If the charge limit is on, the module first sends the release
+  again after 2 readings. Each case is written to `charging.log` with diagnostic
+  values (charger type, USB voltage, input current limit, moisture detection,
+  battery health).
 - **Clean shutdown** (on by default, at 3.40 V):
   - Triggers when the load-corrected voltage is at or below the shutdown
     voltage in two readings in a row and the battery is not being charged.
@@ -521,7 +524,8 @@ the input current over time.
 
 **`Charging not working: re-plug the cable`**
 A cable is detected and Android may even say "Charging", but for about
-5 minutes no current has flowed in. On the Edge+ 2023 with the unreadable
+5 minutes no current has flowed in, or none of it has reached the battery (since
+v9). On the Edge+ 2023 with the unreadable
 battery this happened with chargers that negotiate PPS fast charging, among
 them the original one, and with one particular cable. Another charger (plain
 USB, 5 V) or another cable helped, re-plugging often did not. Also check that
@@ -545,6 +549,13 @@ although it should not:
 - `guard: charging re-enabled (…)` in `guard.log` means the watchdog had to
   step in.
 
+Up to v8 the battery could stay without current after a pause although
+`charging_enabled` shows `1`. The cable then only powers the phone, and
+re-plugging does not help. The LineageOS driver passes the current on to the
+charger firmware before it clears its own restriction, so the first `1` after a
+`0` sends 0 A again. Since v9 the module writes `1` twice. With an older version,
+run `echo 1 > /sys/class/qcom-battery/charging_enabled` once more as root.
+
 **Apps stay paused or silent**
 Extreme mode is on: the notification's second line ends with `extreme mode`.
 Turn it off with the tile or with „Extreme mode now“, or run `sh stop.sh`.
@@ -553,7 +564,7 @@ it off directly, as root:
 `su 2000 -c 'content call --uri content://com.google.android.flipendo.api --method update_flipendo_mode_method --extra update_flipendo_mode:i:0'`.
 
 **The tile says „Module not responding“**
-The display script did not answer within 5 seconds. It is not running, or
+The display script did not answer within 10 seconds. It is not running, or
 Google's app is slow to start; in that case the tile corrects itself shortly
 after. See „No number in the status bar“ above for how to restart the display.
 

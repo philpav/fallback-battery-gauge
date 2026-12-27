@@ -123,9 +123,16 @@ charge_action() { # <an 0|1> <grenze mV> <ocv mV> <kabel 0|1> <angehalten 0|1> -
   else echo keep; fi
 }
 
-charge_set() {    # <schalter> <0|1> – schreiben und zurücklesen; Exit 0 nur, wenn der Wert danach dasteht
-  { echo "$2" > "$1"; } 2>/dev/null
+charge_set() {    # <schalter> <0|1> – schreiben und zurücklesen; Exit 0 nur, wenn beides gelingt
+  { echo "$2" > "$1"; } 2>/dev/null || return 1
   [ "$(cat "$1" 2>/dev/null)" = "$2" ]
+}
+
+lineage_free() {  # <Q> – das Laden über LineageOS' Schalter freigeben
+  # Zweimal: Der Treiber schickt den Strom an die Ladesoftware, bevor er seine eigene Sperre aufhebt. Die erste 1 nach einer 0
+  # setzt dort deshalb noch einmal 0 A, obwohl der Schalter danach 1 liest. Erst die zweite 1 gibt wirklich frei
+  # (Befund 27.12.: Nach der Pause bei 90 % kam am Mac kein Strom mehr im Akku an, auch nicht nach neuem Anstecken).
+  charge_set "$1/charging_enabled" 1 && charge_set "$1/charging_enabled" 1
 }
 
 # --- Ladeschalter in zwei Varianten (v8). <Q> ist der Ordner .../class/qcom-battery ---
@@ -178,7 +185,7 @@ limit_pause() {   # <variante> <Q> – Exit 0 nur, wenn das Laden danach angehal
 
 limit_release() { # <variante> <Q> [restrict_cur µA] – Exit 0 nur, wenn das Laden danach frei ist
   case "$1" in
-    lineage)  charge_set "$2/charging_enabled" 1 ;;
+    lineage)  lineage_free "$2" ;;
     restrict)
       { echo 0 > "$2/restrict_chg"; } 2>/dev/null
       # Der Treiber lehnt Werte über der Thermik-Grenze ab; dann bleibt restrict_cur stehen, das Laden ist trotzdem frei.
@@ -190,7 +197,7 @@ limit_release() { # <variante> <Q> [restrict_cur µA] – Exit 0 nur, wenn das L
 
 limit_reset() {   # <variante> <Q> [restrict_cur µA] – beim Start, am Ende, in stop.sh und beim Booten
   case "$1" in
-    lineage)  charge_set "$2/charging_enabled" 1 ;;
+    lineage)  lineage_free "$2" ;;
     # Die Stock-Schalter gehören dem ROM: nur anfassen, wenn der Zustand "angehalten" wirklich vorliegt
     restrict) if limit_paused restrict "$2"; then limit_release restrict "$2" "$3"; fi ;;
     *) return 0 ;;
@@ -223,9 +230,15 @@ heartbeat() {     # <datei> -> Zeitpunkt der letzten Änderung, "none", wenn sie
   stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo none
 }
 
-noinput_count() { # <bisher> <kabel 0|1> <eingang mA> <angehalten 0|1> <ocv mV> -> Messungen in Folge ohne Ladestrom
+noinput_count() { # <bisher> <kabel 0|1> <eingang mA> <angehalten 0|1> <ocv mV> [<akkustrom mA> <grenze der quelle mA>]
+  #                  -> Messungen in Folge, in denen trotz Kabel nichts im Akku ankommt
   # v7, Befund 01.12.: Kabel erkannt, Android meldete "Charging", aber 72 min floss kein Strom (bei 3,73 V).
+  # v9, Befund 27.12.: Das Kabel versorgt das Handy, der Akku (negativ = lädt) bekommt nichts, obwohl die Quelle mehr als das
+  # Doppelte liefern dürfte. Ab der Hälfte braucht das Handy den Strom selbst. Grenze 0 = unbekannt, zählt nicht.
   # Zählt nicht: Ladegrenze hat angehalten, oder Akku ab 4,20 V – dann verweigert der Ladechip mit diesem Akku
   # oft selbst ("Over voltage", 28.11.), das ist normal und kein Fall für "Kabel neu anstecken".
-  if [ "$2" = 1 ] && [ "$3" -lt 50 ] && [ "$4" != 1 ] && [ "$5" -lt 4200 ]; then echo $(( $1 + 1 )); else echo 0; fi
+  local leer=0
+  if [ "$3" -lt 50 ]; then leer=1
+  elif [ "${7:-0}" -gt 0 ] && [ "$3" -lt $(( ${7:-0} / 2 )) ] && [ "$6" -gt -50 ]; then leer=1; fi
+  if [ "$2" = 1 ] && [ $leer = 1 ] && [ "$4" != 1 ] && [ "$5" -lt 4200 ]; then echo $(( $1 + 1 )); else echo 0; fi
 }

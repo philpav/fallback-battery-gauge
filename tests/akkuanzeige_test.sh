@@ -6,7 +6,7 @@
 # Benachrichtigung. Ohne Angabe laufen alle Gruppen außer "app".
 SRC="$(cd "${AKKU_DIR:-/data/local/tmp/akkuanzeige}" && pwd)"
 LIVE=/data/local/tmp/akkuanzeige
-ALL="lesen android leer melden grenze waechter stock schalter ohne strom1 strom2 sparen weck hand laden ausnahme ende haengt uhr ordner aussen warnung start mitten1 mitten2 mitten3"
+ALL="lesen android leer melden grenze waechter stock schalter ohne strom1 strom2 strom3 strom4 sparen weck hand laden ausnahme ende haengt uhr ordner aussen warnung start mitten1 mitten2 mitten3"
 
 if [ "${1:-}" != --gruppe ]; then
   [ $# = 0 ] && set -- $ALL
@@ -56,6 +56,15 @@ kabel() { # <eingang_uA> <akku_uA> – anstecken, auch für das nachgebaute Andr
   strom "$1" "$2"; echo Charging > "$F/class/power_supply/battery/status"; echo 1 > "$F/class/power_supply/usb/online"; fake_plug
 }
 abstecken() { strom -18000 300000; echo Discharging > "$F/class/power_supply/battery/status"; echo 0 > "$F/class/power_supply/usb/online"; fake_unplug; }
+quelle() { echo "$1" > "$F/class/power_supply/usb/input_current_limit"; echo "$2" > "$F/class/power_supply/battery/health"; }  # <grenze_uA> <health>
+# Ab dem nächsten Start benimmt sich der Schalter wie LineageOS' Treiber (Befund 27.12., siehe akku_test.sh): Die erste 1 nach
+# einer 0 schickt noch einmal 0 A. Der Strom, der in der Ladesoftware steht, liegt in $NODE.fcc.
+treiber_an() {
+  cat >> "$DIR/akku_lib.sh" <<'TREIBER'
+charge_set() { if [ "$2" = 1 ] && [ "$(cat "$1")" = 1 ]; then echo 12400000 > "$1.fcc"; else echo 0 > "$1.fcc"; fi; echo "$2" > "$1"; }
+TREIBER
+}
+fcc() { [ "$(cat "$NODE.fcc" 2>/dev/null)" = "$1" ]; }
 # v8: Variante restrict (Stock-Kernel): statt charging_enabled die Schalter restrict_chg und restrict_cur
 mkrestrict() { rm -rf "$NODE"; echo "${1:-0}" > "$QB/restrict_chg"; echo "${2:-1000000}" > "$QB/restrict_cur"; }
 rst() { echo "$(cat "$QB/restrict_chg" 2>/dev/null)/$(cat "$QB/restrict_cur" 2>/dev/null)"; }
@@ -180,6 +189,10 @@ t_grenze() {
   # c3) angehalten, dann Kabel ab -> Laden freigeben
   mkfake 4350000 4200000 1 Charging 2000000 -300000; bg 1; bis 10 schalter 0 && ok || bad "c3: Vorbedingung, nicht angehalten"
   abstecken; bis 10 schalter 1 && ok || bad "c3: nach Kabel ab nicht freigegeben"; halt
+  # c4) dasselbe am nachgebauten Treiber: Die Freigabe muss auch in der Ladesoftware ankommen (Befund 27.12.)
+  treiber_an; mkfake 4350000 4200000 1 Charging 2000000 -300000; bg 1
+  bis 10 schalter 0 && fcc 0 && ok || bad "c4: Vorbedingung, nicht angehalten [$(cat "$NODE.fcc" 2>/dev/null)]"
+  abstecken; bis 10 sagt "charge limit: resumed at" && fcc 12400000 && ok || bad "c4: in der Ladesoftware stehen noch 0 A"; halt
   # c5) stop.sh gibt das Laden frei (auch wenn die Anzeige schon steht), r4) auch die Stock-Schalter
   echo 0 > "$NODE"; AKKU_SYSROOT="$F" sh "$DIR/stop.sh" >/dev/null 2>&1
   schalter 1 && ok || bad "c5: stop.sh hat das Laden nicht freigegeben"
@@ -285,6 +298,28 @@ t_strom2() {
 }
 
 # --- v9: Sparstufen ---------------------------------------------------------------------------------------------------
+klemmt() { echo 0 > "$NODE.fcc"; strom 255000 0; }   # In der Ladesoftware stehen 0 A: Das Kabel versorgt nur das Handy
+t_strom3() {
+  # q6) v9, Befund 27.12.: Im Akku kommt nichts an -> nach 2 Messungen die Freigabe noch einmal schicken; danach lädt es: keine Warnung
+  treiber_an; conf "$LG"; mkfake 3950000 4200000 1 Charging 2817000 -2700000; quelle 3000000 Good; bg 1; bis 10 messungen 1
+  klemmt; bis 10 fcc 12400000 && ok || bad "q6: Freigabe nicht noch einmal geschickt"
+  strom 2817000 -2700000; noch 5
+  hat no_input && bad "q6: Warnung, obwohl es wieder lädt" || ok
+  [ "$(cnt 'no current into the battery: release sent again, usb_type=.*icl_ma=3000' "$CL")" = 1 ] && ok || bad "q6: Notiz [$(cat "$CL" 2>/dev/null)]"
+  # q7) die Freigabe hilft nicht -> nach 5 Messungen genau eine Warnung; geschickt wird in dieser Zeit nur einmal
+  klemmt; bis 30 hat no_input && ok || bad "q7: keine Warnung, obwohl im Akku nichts ankommt"; noch 3
+  [ "$(cnt '--es reason no_input' "$C")" = 1 ] && [ "$(cnt 'release sent again' "$CL")" = 2 ] && ok || bad "q7: [$(cnt no_input "$C")] [$(cat "$CL")]"
+  # Die Abschlusszeile nennt denselben Vorfall wie die erste Zeile
+  abstecken; noch 2; grep -q ' no current into the battery ended after [0-9]* readings: cable unplugged' "$CL" && ok || bad "q7: Abschlusszeile [$(tail -1 "$CL")]"; halt
+}
+t_strom4() {
+  # q8) Ladegrenze aus: Der Schalter gehört dann nicht der Anzeige. Sie warnt, schickt aber nichts.
+  treiber_an; mkfake 3950000 4200000 1 Charging 2817000 -2700000; quelle 3000000 Good; bg 1; bis 10 messungen 1
+  klemmt; bis 30 hat no_input && fcc 0 && ok || bad "q8: [$(cnt no_input "$C")] [$(cat "$NODE.fcc")]"; halt
+  # q9) zu heiß zum Laden: Der Ladechip hält selbst an, neu anstecken hilft da nicht -> weder Freigabe noch Warnung
+  conf "$LG"; mkfake 3950000 4200000 1 Charging 2817000 -2700000; quelle 3000000 Overheat; bg 1; bis 10 messungen 1
+  klemmt; noch 7; hat no_input && bad "q9: Warnung bei Überhitzung" || ok; fcc 0 && ok || bad "q9: Freigabe bei Überhitzung"; halt
+}
 t_sparen() {
   # v1) Automatik an ab 20 %, Messwert 3,72 V (OCV 3733, Anzeige 20 %) -> Stufe 1
   mkfake 3720000 4200000; conf 'saver_enabled=1\nsaver_pct=20\n'; bg 1

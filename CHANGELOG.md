@@ -23,6 +23,15 @@ versions are the module's `versionCode`.
   change.
 
 ### Fixed
+- After a pause of the charge limit the battery could stay without current, even
+  after re-plugging the cable, although `charging_enabled` read `1` (found on
+  2026-12-27; all versions since v6). The LineageOS driver passes the current on
+  to the charger firmware before it clears its own restriction, so the first `1`
+  after a `0` sends 0 A again. The module now writes `1` twice. The switches of
+  the stock kernel are not affected.
+- The charging check also notices when the cable only powers the phone and
+  nothing reaches the battery. If the charge limit is on, the release is sent
+  again after 2 readings; after 5 readings the known warning follows.
 - A connected cable no longer counts as charging while the battery runs down.
   With a weak source (0.45 A, less than the phone used) the module neither
   warned nor shut down; on 2026-12-20 the cell fell to 2.65 V. Now it warns

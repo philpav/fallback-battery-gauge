@@ -178,3 +178,10 @@
   - **App:** Ein Hinweis kommt nach dem Status und wird nicht mehr sofort ersetzt. Sind die Daten der App weg, endet ein von Hand eingeschalteter Extrem-Modus, und der nächste Tipp weckt das Skript wieder. Fehlt die eigene App plötzlich in Googles Liste, endet der Extrem-Modus.
   - **Uhr:** Eine zurückgestellte Uhr hält die Messungen nicht mehr an.
 - Die Tests beendeten Prozesse mit `pkill -9 -f`. toybox wertet dabei auch „-9“ als Suchmuster, gleichzeitige Aufrufe beenden sich gegenseitig. Jetzt mit `pgrep` und `kill`.
+- Der dritte Lauf am echten Android (26.12., 01:09) war fehlerfrei: 37 von 37 Prüfungen. Danach wurde Version 9 auf dem Testgerät installiert.
+- Die erste Nacht im Extrem-Modus (26.12.) sparte nichts Messbares: Im Tiefschlaf laufen auch ohne ihn kaum Hintergrundaufgaben. Die README verspricht deshalb keine Ersparnis.
+- Ein Fehler der Ladegrenze, den es seit Version 6 gibt, fiel erst jetzt auf (27.12.): Nach einer Pause kam im Akku kein Strom mehr an, obwohl der Schalter auf 1 stand. LineageOS' Treiber schickt den Strom an die Ladesoftware, bevor er seine eigene Sperre aufhebt. Die erste 1 nach einer 0 setzt dort noch einmal 0 A. Bestätigt am Testgerät: Dieselbe 1 ein zweites Mal geschrieben, und sofort flossen 2,8 A.
+  - `lineage_free` schreibt die 1 jetzt zweimal. Ein nachgebauter Treiber stellt den Fehler nach (`c4` und die Tests „Treiber“ in `akku_test.sh`).
+  - Die Ladeprüfung erkennt auch ein Kabel, das nur das Handy versorgt. Nach 2 Messungen schickt sie die Freigabe noch einmal, nach 5 warnt sie (`q6` bis `q9`).
+  - Kein Fehlalarm bei schwacher Quelle, unbekannter Stromgrenze, Hitze oder Kälte und ab 4,20 V.
+  - Am echten Ladechip geprüft (27.12., Pause bei 4,20 V): Der Ladestrom fiel sofort von 2,6 A auf 0 und floss eine Sekunde nach der Freigabe wieder mit 2,6 A. Der Chip nimmt die zweite 1 also direkt nach der ersten an.

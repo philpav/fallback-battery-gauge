@@ -131,7 +131,10 @@ echo 1 > "$CN"
 charge_set "$CN" 0; assert_eq 0 $? "charge_set 0 Exit"
 assert_eq 0 "$(cat "$CN")" "charge_set 0 Wert"
 charge_set "$CN.nicht/da" 1; assert_eq 1 $? "charge_set unmöglich"
-rm -f "$CN"
+# Ein abgelehnter Schreibversuch zählt nicht, auch wenn der Wert schon dasteht (das zweite Freigeben, siehe unten)
+RO=/proc/sys/kernel/ngroups_max; [ -e "$RO" ] || { RO="$CN.ro"; echo 1 > "$RO"; chmod 444 "$RO"; }   # auch für root gesperrt
+charge_set "$RO" "$(cat "$RO")"; assert_eq 1 $? "charge_set abgelehnt, obwohl der Wert schon dasteht"
+rm -f "$CN" "$CN.ro"
 
 # noinput_count (v7, Befund 01.12.: 72 min Kabel erkannt, kein Eingangsstrom): zählt Messungen ohne Eingang
 assert_eq 1 "$(noinput_count 0 1 -17 0 3730)"  "noinput erste Messung"
@@ -145,6 +148,21 @@ assert_eq 0 "$(noinput_count 4 1 -17 1 3730)"  "noinput Ladegrenze hat angehalte
 assert_eq 0 "$(noinput_count 4 1 -17 0 4399)" "noinput fast voll (Over voltage) zählt nicht"
 assert_eq 0 "$(noinput_count 4 1 -17 0 4200)" "noinput ab 4,20 V zählt nicht"
 assert_eq 5 "$(noinput_count 4 1 -17 0 4199)" "noinput knapp unter 4,20 V zählt"
+# v9, Befund 27.12.: Das Kabel versorgt das Handy (180–350 von 3000 mA), aber im Akku kommt nichts an.
+# Zusätzlich: Akkustrom (negativ = lädt) und Stromgrenze der Quelle, 0 = unbekannt
+assert_eq 5 "$(noinput_count 4 1 255 0 3951 0 3000)"      "noinput Akku bekommt nichts"
+assert_eq 5 "$(noinput_count 4 1 255 0 3951 120 3000)"    "noinput Akku wird am Kabel leerer"
+assert_eq 5 "$(noinput_count 4 1 255 0 3951 -49 3000)"    "noinput 49 mA in den Akku sind nichts"
+assert_eq 0 "$(noinput_count 4 1 255 0 3951 -50 3000)"    "noinput 50 mA in den Akku reichen"
+assert_eq 0 "$(noinput_count 4 1 2817 0 3951 -2700 3000)" "noinput lädt normal"
+assert_eq 5 "$(noinput_count 4 1 1499 0 3951 0 3000)"     "noinput unter der Hälfte der Quelle"
+assert_eq 0 "$(noinput_count 4 1 1500 0 3951 0 3000)"     "noinput ab der Hälfte braucht das Handy den Strom selbst"
+assert_eq 0 "$(noinput_count 4 1 450 0 3740 30 500)"      "noinput schwache Quelle am Anschlag (20.12.)"
+assert_eq 0 "$(noinput_count 4 1 255 0 3951 0 0)"         "noinput Grenze der Quelle unbekannt"
+assert_eq 5 "$(noinput_count 4 1 -17 0 3730 300 0)"       "noinput kein Eingang zählt auch ohne bekannte Grenze"
+assert_eq 0 "$(noinput_count 4 1 255 1 3951 0 3000)"      "noinput Akku bekommt nichts, weil die Ladegrenze angehalten hat"
+assert_eq 0 "$(noinput_count 4 1 255 0 4200 0 3000)"      "noinput Akku bekommt nichts, aber ab 4,20 V"
+assert_eq 0 "$(noinput_count 4 0 255 0 3951 0 3000)"      "noinput Akku bekommt nichts ohne Kabel"
 
 # --- Schalter-Schicht (v8): zwei Varianten des Ladeschalters ---
 # lineage = charging_enabled (LineageOS), restrict = restrict_chg + restrict_cur (Stock-Kernel), none = keiner
@@ -176,6 +194,21 @@ limit_paused lineage "$QD";  assert_eq 0 $? "lineage angehalten"
 limit_enabled lineage "$QD"; assert_eq 1 $? "lineage angehalten ist nicht frei"
 limit_release lineage "$QD"; assert_eq 0 $? "lineage release Exit"
 assert_eq 1 "$(rq charging_enabled)" "lineage release Wert"
+
+# Befund 27.12.: LineageOS' Treiber (qti_battery_charger.c) schickt den Strom an die Ladesoftware, bevor er seine eigene Sperre
+# aufhebt. Die erste 1 nach einer 0 setzt dort deshalb noch einmal 0 A, obwohl der Schalter danach 1 liest.
+mit_treiber() (  # <funktion ...> – führt sie nacheinander am nachgebauten Treiber aus -> Ladestrom, der in der Ladesoftware steht
+  charge_set() {
+    if [ "$2" = 1 ] && [ "$(cat "$1")" = 1 ]; then echo 12400000 > "$1.fcc"; else echo 0 > "$1.fcc"; fi
+    echo "$2" > "$1"
+  }
+  for f in "$@"; do "$f" lineage "$QD"; done
+  rq charging_enabled.fcc
+)
+mkq lineage; assert_eq 0        "$(mit_treiber limit_pause)"               "Treiber: angehalten"
+mkq lineage; assert_eq 12400000 "$(mit_treiber limit_pause limit_release)" "Treiber: nach einer Pause wirklich frei"
+mkq lineage; assert_eq 12400000 "$(mit_treiber limit_pause limit_reset)"   "Treiber: Neustart nach einer Pause gibt wirklich frei"
+mkq lineage; assert_eq 12400000 "$(mit_treiber limit_reset)"               "Treiber: Start ohne Pause"
 
 # restrict: angehalten = restrict_cur 0 und restrict_chg 1
 mkq restrict

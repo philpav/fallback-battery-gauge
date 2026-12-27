@@ -71,6 +71,11 @@ switch_diag() {   # Stand des Ladeschalters je Variante
     *) echo none ;;
   esac
 }
+source_ma() {     # Stromgrenze der Quelle in mA; 0 = unbekannt, oder der Akku ist zu heiß oder zu kalt (dann hält der Ladechip selbst an)
+  local v
+  v=$(rd "$PS/usb/input_current_limit")
+  if [ "$(rd "$PS/battery/health")" = Good ] && is_num "$v"; then echo $(( v / 1000 )); else echo 0; fi
+}
 start_guard() { setsid sh "$DIR/guard.sh" "$BACKEND" "$QB" "$PIDF" "$RCUR" </dev/null >/dev/null 2>&1 3>&- & }
 rd() { cat "$1" 2>/dev/null; }
 
@@ -418,18 +423,25 @@ while :; do
     NOTED=1; notice "limit_$LIM" "$NPCT" "$NMV"
   fi
 
-  # Kabel steckt, aber es fließt kein Strom (v7): ab 5 Messungen in Folge warnen, dann alle 30 erneut.
-  # Diagnose einmal je Vorfall in charging.log, beim Ende eine Abschlusszeile. Fehlmessung: Zähler bleibt.
+  # Kabel steckt, aber im Akku kommt nichts an (v7: kein Eingang, v9: auch wenn das Kabel nur das Handy versorgt).
+  # Nach 2 Messungen in Folge die Freigabe noch einmal schicken: In der Ladesoftware können noch die 0 A einer Pause stehen,
+  # siehe lineage_free. Ab 5 warnen. Beides alle 30 Messungen erneut. Diagnose in charging.log, beim Ende eines gemeldeten
+  # Vorfalls eine Abschlusszeile. Fehlmessung: Zähler bleibt.
   if [ $OK = 1 ]; then
     NPREV=$NIC
-    NIC=$(noinput_count $NIC "$ONLINE" "$IIN_MA" $PAUSED "$OCV")
+    NIC=$(noinput_count $NIC "$ONLINE" "$IIN_MA" $PAUSED "$OCV" "$ICHG_MA" "$(source_ma)")
+    NWHAT="no input"; [ "$IIN_MA" -ge 50 ] && NWHAT="no current into the battery"
+    if [ $(( NIC % 30 )) = 2 ] && [ "$BACKEND" = lineage ] && [ "$CL_ON" = 1 ] && [ $LFAIL = 0 ]; then
+      limit_release "$BACKEND" "$QB"
+      echo "$(date '+%Y-%m-%d %H:%M:%S') $NWHAT: release sent again, $(charge_diag) ocv=$OCV" >> "$CHLOG"
+    fi
     if [ $NIC -ge 5 ] && [ $(( (NIC - 5) % 30 )) = 0 ]; then
-      [ $NIC = 5 ] && echo "$(date '+%Y-%m-%d %H:%M:%S') no input: $(charge_diag) ocv=$OCV" >> "$CHLOG"
+      if [ $NIC = 5 ]; then NCASE=$NWHAT; echo "$(date '+%Y-%m-%d %H:%M:%S') $NCASE: $(charge_diag) ocv=$OCV" >> "$CHLOG"; fi
       warn no_input "$PCT" "$AVG"
     fi
     if [ $NIC = 0 ] && [ $NPREV -ge 5 ]; then
       if [ "$ONLINE" != 1 ]; then WHY="cable unplugged"; else WHY="current flows again"; fi
-      echo "$(date '+%Y-%m-%d %H:%M:%S') no input ended after $NPREV readings: $WHY" >> "$CHLOG"
+      echo "$(date '+%Y-%m-%d %H:%M:%S') $NCASE ended after $NPREV readings: $WHY" >> "$CHLOG"
     fi
   fi
 
