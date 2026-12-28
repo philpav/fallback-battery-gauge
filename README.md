@@ -201,9 +201,10 @@ notifications on a watch, put the watch's app on the list.
 disable or remove the module and at boot. If the display crashes, the watchdog
 `guard.sh` does it. What was changed is noted in `saver.state` before every
 change. If the phone restarts before everything is undone, the rest is undone
-after the start, even if the module is disabled or removed by then. Turn both
-options off before you install a version older than 10: it does not know all of
-these notes.
+after the start, even if the module is disabled or removed by then. Before you
+install a version older than 10, turn both options and extreme mode itself off
+and wait a minute: the older version does not know all of these notes, and
+exemptions still missing then would be lost.
 
 **Requirements.** Extreme mode needs Google's app
 `com.google.android.flipendo`, which ROMs with Pixel apps have. Without it the
