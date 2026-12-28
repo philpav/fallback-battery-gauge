@@ -50,7 +50,8 @@ req_new() {       # <nummer> <zuletzt bearbeitet> <jetzt> – Exit 0 nur für ei
 }
 
 # --- Zustandsdatei: eine Zeile je Schlüssel. Offene Änderungen: low_power, cpu, timeout, extreme, sticky_level und
-#     exempt (Apps ohne ihre Ausnahme, mit Komma getrennt). Keine Änderungen am Gerät: hold (Pause), xoff (Extrem aus), req (letzter Wunsch), seen (Bremsen schon einmal gesetzt).
+#     exempt (Apps ohne ihre Ausnahme von der Akku-Optimierung, mit Komma getrennt).
+#     Keine Änderungen am Gerät: hold (Pause), xoff (Extrem aus), req (letzter Wunsch), seen (Bremsen schon einmal gesetzt).
 
 #     Misslingt das Schreiben (Speicher voll), bleibt die Datei, wie sie war: Ohne Notiz nähme niemand mehr etwas zurück.
 
@@ -228,10 +229,11 @@ exempt_list() {   # die ausgenommenen Pakete des Nutzers, eins je Zeile; Exit 1 
 exempt_sync() {   # [alle] – pausierten Apps die Ausnahme nehmen. Exit 1 nur, wenn der Merker nicht zu schreiben ist: Dann bleibt sie.
   # Ohne "alle" nur den gemerkten, die wieder auf der Liste stehen (Android nimmt Uhren-Apps bei jeder Verbindung neu auf). Mit
   # "alle" der ganzen Liste, und wer inzwischen nicht mehr pausiert ist, bekommt seine zurück.
-  local g n p s=x weg="" frei=""
+  local g l n p s=x weg="" frei=""
   g=" $(st_get exempt | tr ',' ' ') "; n=$g
   [ "${1:-}" = alle ] || [ "$g" != "  " ] || return 0
-  for p in $(exempt_list); do
+  l=$(exempt_list) || return 0
+  for p in $l; do
     case "$g" in *" $p "*) ;; *) [ "${1:-}" = alle ] || continue ;; esac
     s=$(pkg_state "$p"); [ -n "$s" ] || break                # keine Auskunft: nicht für jede App erneut warten
     [ "$s" = paused ] || continue
@@ -254,9 +256,9 @@ exempt_sync() {   # [alle] – pausierten Apps die Ausnahme nehmen. Exit 1 nur, 
 exempt_back() {   # [paket …] – Ausnahmen zurückgeben, ohne Angabe alle gemerkten. Exit 0: davon ist nichts mehr gemerkt,
   # 1: Android hat nicht alle angenommen, 2: angenommen, aber noch nicht gespeichert. Gestrichen wird erst, was gespeichert ist:
   # Ginge das Handy vorher aus, wäre die Ausnahme sonst für immer weg.
-  local g o p plus="" rest="" rc=0 nl='
+  local m g o p plus="" rest="" rc=0 nl='
 '
-  g=$(st_get exempt | tr ',' ' ')
+  m=$(st_get exempt); g=$(echo "$m" | tr ',' ' ')
   [ $# -gt 0 ] || set -- $g
   [ $# -gt 0 ] || return 0
   for p in "$@"; do plus="$plus +$p"; done
@@ -272,7 +274,8 @@ exempt_back() {   # [paket …] – Ausnahmen zurückgeben, ohne Angabe alle gem
     esac
     rest="$rest,$p"
   done
-  if [ -n "$rest" ]; then st_put exempt "${rest#,}"; else st_del exempt; fi || [ $rc = 1 ] || rc=2
+  rest=${rest#,}; [ "$rest" != "$m" ] || return $rc          # nichts zu streichen
+  if [ -n "$rest" ]; then st_put exempt "$rest"; else st_del exempt; fi || [ $rc = 1 ] || rc=2
   return $rc
 }
 idle_saved() {    # <paket> – Steht die Ausnahme in Androids Datei? Speichert ein ROM anders, genügt Androids Antwort.
@@ -296,11 +299,14 @@ ex_on() {         # Exit 0 = läuft, 1 = Fehler, 2 = die eigene App würde pausi
 }
 
 # shellcheck disable=SC2120  # mit Modus ruft es akkuanzeige.sh auf
-ex_off() {        # [modus] – beenden; ohne Angabe zurück auf den gemerkten Modus. Exit 0 nur, wenn es bestätigt ist.
-  # Der Aufruf ist auch nötig, wenn der Energiesparmodus schon aus ist: Nicht jedes ROM sagt es der App (25.12.: 162 Apps blieben pausiert).
-  local o m
+ex_off() {        # [modus] – Ausnahmen zurückgeben und Extrem beenden. Exit 0 nur, wenn das Ende bestätigt ist.
   # Zuerst die Ausnahmen, solange die Apps noch pausiert sind: So läuft keine ohne sie. Fehlt noch etwas, folgt es in der nächsten Runde.
   exempt_back
+  ex_end "$@"
+}
+ex_end() {        # [modus] – beenden; ohne Angabe zurück auf den gemerkten Modus. Exit 0 nur, wenn es bestätigt ist.
+  # Der Aufruf ist auch nötig, wenn der Energiesparmodus schon aus ist: Nicht jedes ROM sagt es der App (25.12.: 162 Apps blieben pausiert).
+  local o m
   o=$(st_get extreme)
   if [ -z "$o" ]; then
     # Von Hand aus, ohne dass das Modul Extrem eingeschaltet hat: Steht Googles App auf "immer", gilt es trotzdem
@@ -320,10 +326,12 @@ ex_off() {        # [modus] – beenden; ohne Angabe zurück auf den gemerkten M
 
 saver_reset() {   # nimmt alles zurück, was offen ist (erst Extrem, dann die Bremsen). Exit 0: nichts mehr offen, 1: noch nicht alles
   # zurückgenommen, 2: alles zurück, Android muss die Ausnahmen nur noch speichern (dauert ein paar Sekunden)
+  local rc
   saver_dirty || return 0
-  ex_off; brakes_off; sticky_back
+  exempt_back; rc=$?
+  ex_end; brakes_off; sticky_back
   if saver_dirty "$SAVER_KEYS"; then return 1; fi
-  exempt_back
+  return $rc
 }
 
 cleanup_write() { # <ordner der skripte> – ein Skript für den nächsten Start: Ist das Modul dann abgeschaltet oder entfernt, läuft

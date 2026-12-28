@@ -205,6 +205,10 @@ lage; : > "$T/user10"; eq "free 1" "$(pkg_state $U) $(ex app_paused)" "e15 nur i
 : > "$T/fl_on"; eq "paused free gone" "$(pkg_state $U) $(pkg_state $W) $(pkg_state com.fehlt)" "e15 pausiert, wichtig, nicht installiert"
 : > "$T/pkg_dead"; eq "" "$(pkg_state $U)" "e15 keine Auskunft"
 fresh; brakes_on 0; ex_on; : > "$T/calls"; exempt_sync; saver_reset; eq "0 0" "$? $(grep -c deviceidle "$T/calls")" "e16 nichts gemerkt: kein Aufruf"
+# Jeder Aufruf ohne Antwort kostet das volle Zeitlimit: höchstens einer je Durchgang
+lage; ex_on; fake_wichtig $W $S; : > "$T/idle_dead"; : > "$T/calls"; exempt_sync alle; eq 1 "$(grep -c deviceidle "$T/calls")" "e17 stumm beim Nachsehen: ein Aufruf"
+: > "$T/calls"; saver_reset; eq "1 1" "$? $(grep -c deviceidle "$T/calls")" "e17 stumm beim Zurückgeben: ein Aufruf"
+lage; ex_on; echo nie > "$T/idle_spaet"; saver_reset; : > "$T/calls"; saver_reset; eq "2 0" "$? $(grep -c '^fsync' "$T/calls")" "e18 unveränderter Merker: nicht neu geschrieben"
 
 # --- Nach dem Laden: Android soll den Energiesparmodus nicht zurückholen ---
 fresh; brakes_on 0; fake_plug; sticky_clear 1

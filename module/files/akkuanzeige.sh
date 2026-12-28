@@ -263,11 +263,9 @@ saver_step() {      # <messrunde 0|1> – Einstellungen, Wunsch und Stufe anwend
     if [ "$want" = 2 ] && { [ $XST = unsupported ] || [ $XBLK != 0 ]; }; then MAN=0; want=$L1; fi
     [ $BAD -ge 5 ] && want=0           # keine Messwerte mehr: weder Laden noch Schwelle erkennbar
   fi
-  if [ "$want" -lt 2 ]; then           # misslingt es, versucht es die nächste Runde wieder
-    XRUN=0
-    if [ -n "$(st_get extreme)" ]; then ex_off
-    elif [ "$want" = 1 ]; then exempt_back; fi               # in Stufe 0 gehört das zu saver_reset
-  fi
+  [ "$want" = 2 ] || XRUN=0
+  # In Stufe 1 beendet jede Runde, was von Extrem noch offen ist, auch die Ausnahmen der Apps. In Stufe 0 macht das saver_reset.
+  if [ "$want" = 1 ]; then ex_off; fi
   if [ "$want" -ge 1 ]; then
     [ $STAGE = 0 ] && echo "saver: stage $want at ${SPCT:-?} %"
     brakes_on $on $LPSEEN

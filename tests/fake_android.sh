@@ -89,7 +89,9 @@ case "\$w" in
   nie) ;;
   '') "$FA/bin/idle_save" ;;
   *) echo \$\$ > "$FA/idle_uhr"
-     ( sleep "\$w"; [ "\$(cat "$FA/idle_uhr")" = \$\$ ] && "$FA/bin/idle_save" ) > /dev/null 2>&1 < /dev/null & ;;
+     # Mit exec, nicht an der Klammer: mksh hielte sonst die alte Ausgabe offen, und der Aufrufer wartete bis zum Speichern (28.12.)
+     exec > /dev/null 2>&1 < /dev/null
+     ( sleep "\$w"; [ "\$(cat "$FA/idle_uhr")" = \$\$ ] && "$FA/bin/idle_save" ) & ;;
 esac
 exit 0
 END
