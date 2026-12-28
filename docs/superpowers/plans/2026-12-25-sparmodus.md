@@ -157,9 +157,9 @@
 
 ### Task 9: Am Gerät
 
-- [ ] Nach Rückfrage: hochladen (CI baut die App), Modul und App installieren, neu starten.
-- [ ] Jeden Weg aus Stufe 2 aus der Spec durchgehen, danach je 0 pausierte Apps, alte Abschaltzeit, `cpuinfo_max_freq`.
-- [ ] `sticky_clear` am Kabel: nach dem Abstecken bleibt `low_power` 0.
+- [x] Nach Rückfrage: hochladen (CI baut die App), Modul und App installieren, neu starten.
+- [x] Jeden Weg aus Stufe 2 aus der Spec durchgehen, danach je 0 pausierte Apps, alte Abschaltzeit, `cpuinfo_max_freq`. Ausnahme: „Modul entfernen“, siehe unten.
+- [x] `sticky_clear` am Kabel: nach dem Abstecken bleibt `low_power` 0.
 - [x] Unabhängige Durchsicht des ganzen Branches, dann erst die Frage nach der Veröffentlichung.
 
 ## Abweichungen beim Bauen
@@ -180,6 +180,14 @@
 - Die Tests beendeten Prozesse mit `pkill -9 -f`. toybox wertet dabei auch „-9“ als Suchmuster, gleichzeitige Aufrufe beenden sich gegenseitig. Jetzt mit `pgrep` und `kill`.
 - Der dritte Lauf am echten Android (26.12., 01:09) war fehlerfrei: 37 von 37 Prüfungen. Danach wurde Version 9 auf dem Testgerät installiert.
 - Die erste Nacht im Extrem-Modus (26.12.) sparte nichts Messbares: Im Tiefschlaf laufen auch ohne ihn kaum Hintergrundaufgaben. Die README verspricht deshalb keine Ersparnis.
+- Weckertest (27.12.): Im Extrem-Modus klingelte der Wecker bei gesperrtem Handy pünktlich, eine Minute nach dem Einschalten. Der Ton kam aus einer Musik-App, die auf der Liste der wichtigen Apps steht. Die README rät jetzt dazu, sie dort einzutragen. Eine ganze Nacht mit Wecker ist nicht getestet.
+- Neustart mit Version 9 (27.12., ohne aktive Stufe): Die Anzeige startete von selbst, die Dateien im Modul stimmen mit dem Projekt überein. Am Nachmittag ging Stufe 1 bei 40 % von selbst an und endete, als die Automatik abgeschaltet wurde.
+- Start aus dem ausgeschalteten Zustand (28.12., ohne aktive Stufe): Die erste Messung kam 48 Sekunden nach dem Start, noch vor dem Entsperren. Die laufenden Skripte stimmen mit dem Projekt überein, kein Absturz. Ein Kabel ohne Strom wurde nach zwei Messungen erkannt und nach fünf gemeldet.
+- Vierter Lauf am echten Android, am fertigen Stand (28.12., 15:50): 37 von 37 Prüfungen.
+- Neustart mitten im Extrem-Modus (28.12., echtes Android, 165 pausierte Apps, Handy am Kabel): Danach lief jede App wieder, und Prozessor, Abschaltzeit, Energiesparmodus und der Modus in Googles App standen wie vorher. Die Apps gab Googles App selbst frei, weil der Energiesparmodus am Kabel nach dem Start aus war. Das Modul stellte danach den Modus zurück und löschte Androids Merker: Nach dem Abstecken kam der Energiesparmodus nicht zurück.
+- Neustart ohne Kabel, am echten Android nachgestellt (28.12.): Im Extrem-Modus Anzeige und Wächter mit `kill -9` beendet, dann `service.sh` des installierten Moduls gestartet. Nach 5,3 Sekunden waren alle 165 Apps frei und alles wie vorher. Der Extrem-Modus kam auch ohne Kabel nicht von selbst zurück.
+- Modul abgeschaltet mitten im Extrem-Modus (28.12., `ksud module disable`): Nach 3,7 Sekunden war alles zurück. Das Aufräumskript für den nächsten Start lag nur dazwischen da. Ein neuer Wunsch blieb wirkungslos, bis das Modul wieder eingeschaltet war.
+- Nicht am echten Gerät geprüft: das Entfernen des Moduls (in der Anzeige derselbe Zweig wie das Abschalten, nur nachgebaut getestet) und ein wirklicher Neustart ohne Kabel. Eine Nacht mit Stufe 1 fehlt; die README verspricht für beide Stufen keine Ersparnis im Standby.
 - Ein Fehler der Ladegrenze, den es seit Version 6 gibt, fiel erst jetzt auf (27.12.): Nach einer Pause kam im Akku kein Strom mehr an, obwohl der Schalter auf 1 stand. LineageOS' Treiber schickt den Strom an die Ladesoftware, bevor er seine eigene Sperre aufhebt. Die erste 1 nach einer 0 setzt dort noch einmal 0 A. Bestätigt am Testgerät: Dieselbe 1 ein zweites Mal geschrieben, und sofort flossen 2,8 A.
   - `lineage_free` schreibt die 1 jetzt zweimal. Ein nachgebauter Treiber stellt den Fehler nach (`c4` und die Tests „Treiber“ in `akku_test.sh`).
   - Die Ladeprüfung erkennt auch ein Kabel, das nur das Handy versorgt. Nach 2 Messungen schickt sie die Freigabe noch einmal, nach 5 warnt sie (`q6` bis `q9`).

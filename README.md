@@ -186,8 +186,8 @@ stays.
 
 **Essential apps.** Paused apps show no notifications and do not ring.
 Google's own phone, messages, clock and camera apps, the Play Store and the
-launcher always keep running. Put your messenger, any other alarm clock and
-also this app on the list.
+launcher always keep running. Put your messenger, any other alarm clock, the
+music app your alarm plays from and also this app on the list.
 Otherwise the number, the warnings and the tile would be paused, too, so the
 module does not turn extreme mode on without this app and tells you instead.
 
@@ -203,9 +203,11 @@ notes.
 `com.google.android.flipendo`, which ROMs with Pixel apps have. Without it the
 settings say „not available on this device“, and the first stage works alone.
 
-**How much it saves.** On the Edge+ 2023 the CPU limits saved about 5 % while
-scrolling (measured on 2026-12-25, ±2 points). Most of the effect is expected
-in standby, which has not been measured yet.
+**How much it saves.** Do not expect much. On the Edge+ 2023 the CPU limits
+saved about 5 % while scrolling (measured on 2026-12-25, ±2 points). A night in
+extreme mode (2026-12-26) used about as much power as nights without it: in deep
+sleep hardly any app is active anyway. The effect during the day has not been
+measured.
 
 ## How the estimate works
 

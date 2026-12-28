@@ -4,7 +4,7 @@ All notable changes to this module are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions are the module's `versionCode`.
 
-## [9] - unreleased
+## [9] - 2026-12-28
 
 ### Added
 - Power saving below a level you choose (off by default, 5–50 %): Android's
