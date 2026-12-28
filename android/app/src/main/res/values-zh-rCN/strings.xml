@@ -47,7 +47,7 @@
     <string name="settings_extreme">自动开启超级省电模式</string>
     <string name="settings_extreme_at">开启超级省电模式于</string>
     <string name="settings_extreme_now">立即开启超级省电模式</string>
-    <string name="settings_extreme_info">暂停必需应用以外的所有应用。已暂停的应用不会发送通知，也不会响闹钟。</string>
+    <string name="settings_extreme_info">暂停必需应用以外的所有应用。已暂停的应用不会发送通知，也不会响闹钟。它们的电池优化豁免也会暂时失效。</string>
     <string name="settings_extreme_apps">选择必需应用</string>
     <string name="settings_extreme_app_missing">请将“电量估算”添加到必需应用，否则它也会被暂停。</string>
     <string name="settings_extreme_unsupported">超级省电模式：此设备不支持。</string>

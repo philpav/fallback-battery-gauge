@@ -4,6 +4,19 @@ All notable changes to this module are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions are the module's `versionCode`.
 
+## [10] - unreleased
+
+### Added
+- Extreme mode now also stops paused apps that are exempt from battery
+  optimization: they lose the exemption while it runs and get it back
+  afterwards. Until now such an app could go on running its jobs in deep sleep
+  and keep the phone awake. Apps on Google's list of essential apps keep their
+  exemption.
+
+### Changed
+- `stop.sh` can take up to 8 seconds longer: Android saves a returned exemption
+  only 5 seconds later, and the script waits for that.
+
 ## [9] - 2026-12-28
 
 ### Added

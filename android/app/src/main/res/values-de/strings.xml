@@ -46,7 +46,7 @@
     <string name="settings_extreme">Extrem-Modus automatisch</string>
     <string name="settings_extreme_at">Extrem-Modus ab</string>
     <string name="settings_extreme_now">Extrem-Modus jetzt</string>
-    <string name="settings_extreme_info">Pausiert alle Apps außer den wichtigen. Pausierte Apps melden sich nicht und wecken dich nicht.</string>
+    <string name="settings_extreme_info">Pausiert alle Apps außer den wichtigen. Pausierte Apps melden sich nicht und wecken dich nicht. Auch ihre Ausnahmen von der Akku-Optimierung ruhen so lange.</string>
     <string name="settings_extreme_apps">Wichtige Apps auswählen</string>
     <string name="settings_extreme_app_missing">Bitte „Akkuanzeige“ zu den wichtigen Apps hinzufügen. Sonst würde auch sie pausiert.</string>
     <string name="settings_extreme_unsupported">Extrem-Modus: Auf diesem Gerät nicht vorhanden.</string>

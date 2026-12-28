@@ -133,3 +133,16 @@
 - [ ] Nach Rückfrage: `sh scripts/device-test.sh --real` → PASS. Die Zeit bis „an“ liegt höchstens 1 s über der von Version 9 (3,6–4,8 s).
 - [ ] Nach Rückfrage: installieren und neu starten, dann die Liste „Vor der Veröffentlichung am Gerät prüfen“ aus der Spec durchgehen.
 - [ ] Nach Rückfrage: veröffentlichen, zuerst der Tag `v10`, dann `main`.
+
+## Abweichungen beim Bauen
+
+- **Testnamen:** Die neuen Fälle der Anzeige heißen v30 bis v30g, denn v20 bis v20e gibt es seit Version 9.
+- **`exempt_sync alle`** läuft bei jeder Bestätigung durch Googles App, auch nach einem Weckruf der App. Sonst könnte ein Weckruf die fünfte Runde verbrauchen, und eine freigegebene App wartete länger als fünf Messrunden auf ihre Ausnahme.
+- **`ex_end`** ist aus `ex_off` herausgelöst. So gibt `saver_reset` die Ausnahmen je Durchgang nur einmal zurück.
+- **Stummer Dienst:** Antwortet Android gar nicht, kostet ein Durchgang genau einen Aufruf (e17). Beim ersten Bauen waren es zwei. Ein unveränderter Merker wird nicht neu geschrieben (e18).
+- **`stop.sh`** begrenzt das Warten auf das Speichern nach Uhr und nach Anzahl (je 8): Hängt Googles App, dauert ein Versuch allein schon viele Sekunden, und eine verstellte Uhr darf nicht ewig warten lassen.
+- **Zusätzliche Fälle:** nichts gemerkt (e16), Start mit offener Ausnahme (v30f), Modul abgeschaltet, bevor Android gespeichert hat (v30g).
+- **Speichern auf Zuruf:** Die Tests v30d, v30f und h3 lassen das nachgebaute Android erst auf Befehl speichern. Nach festen fünf Sekunden bestanden sie auch ohne Umsetzung, weil das Zurücknehmen in der Nachbildung selbst so lange dauert.
+- **Nachbildung:** Ihr verzögertes Speichern hielt unter mksh die Ausgabe offen, und jeder Aufruf dauerte fünf Sekunden. Das echte Android antwortet sofort.
+- **`akku_test.sh`** lässt seine beiden Unterreihen gleichzeitig laufen.
+- **`real_test.sh`** wählt als Testapp nie eine Ausnahme des Nutzers. In Stufe 2 stehen diese gerade nicht auf der Liste, und die Testapp verliert ihre Ausnahme am Ende für immer. Vor dem echten Android lief er gegen das nachgebaute: Die richtige Fassung besteht, drei absichtlich kaputte fallen mit dem passenden Grund durch.

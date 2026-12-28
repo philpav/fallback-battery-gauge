@@ -191,13 +191,18 @@ music app your alarm plays from and also this app on the list.
 Otherwise the number, the warnings and the tile would be paused, too, so the
 module does not turn extreme mode on without this app and tells you instead.
 
+Pausing alone does not stop an app that is exempt from battery optimization.
+While extreme mode runs, the module therefore takes this exemption away from
+paused apps and gives it back afterwards (since version 10). If you need
+notifications on a watch, put the watch's app on the list.
+
 **Everything is undone** when the stage ends, when the display stops, when you
 disable or remove the module and at boot. If the display crashes, the watchdog
 `guard.sh` does it. What was changed is noted in `saver.state` before every
 change. If the phone restarts before everything is undone, the rest is undone
 after the start, even if the module is disabled or removed by then. Turn both
-options off before you install a version older than 9: it does not know these
-notes.
+options off before you install a version older than 10: it does not know all of
+these notes.
 
 **Requirements.** Extreme mode needs Google's app
 `com.google.android.flipendo`, which ROMs with Pixel apps have. Without it the
@@ -323,6 +328,7 @@ Without them the installation stops with „Unsupported device“.
   the shutdown do not depend on it.
 - **Extreme mode:** needs a ROM with Google's Extreme Battery Saver
   (`com.google.android.flipendo`). Tested on Resurrected Remix (Android 17).
+  A paused app with a foreground service can still keep the phone awake.
 - Other phones need other channel names and, above all, their own voltage
   table (see [Adapting to another cell](#adapting-to-another-cell)).
 
@@ -650,7 +656,7 @@ scripts/
 AKKU_DIR=module/files sh tests/akku_test.sh     # unit tests, any POSIX shell with `local`
 AKKU_DIR=module/files sh tests/guard_test.sh    # watchdog (Linux/Android; also runs on macOS)
 sh tests/check_customize.sh && sh tests/check_meta.sh
-sh scripts/device-test.sh                       # full suite on a rooted phone (adb), about 40 seconds
+sh scripts/device-test.sh                       # full suite on a rooted phone (adb), about 90 seconds
 sh scripts/device-test.sh --app                 # the same, plus the real app
 sh scripts/device-test.sh --real                # only the ways out of extreme mode, on the real Android
 ```
@@ -664,9 +670,10 @@ settings screen, so keep the phone unlocked. Install the app before
 (`sh scripts/install-app.sh`).
 
 `--real` simulates only the battery readings. It turns extreme mode on and off
-in every way the module knows and checks each time that no app stays paused.
-Real apps are paused again and again for about two minutes, and nothing needs
-to be installed.
+in every way the module knows and checks each time that no app stays paused or
+without its exemption from battery optimization. For this it exempts one app
+itself and takes that back at the end. Real apps are paused again and again for
+about three minutes, and nothing needs to be installed.
 
 CI runs:
 - ShellCheck;
@@ -730,10 +737,11 @@ Ein Tipp auf das App-Symbol öffnet die Einstellungen:
   wieder wie vorher.
 - **Extrem-Modus** (seit Version 9): Googles Extrem-Energiesparmodus, ab einem
   zweiten Stand oder jederzeit von Hand, auch als Kachel in den
-  Schnelleinstellungen. Er pausiert alle Apps außer den wichtigen. Pausierte
-  Apps melden sich nicht und wecken dich nicht. „Akkuanzeige“ muss auf der
-  Liste der wichtigen Apps stehen. Er braucht ein ROM mit Googles
-  Extrem-Energiesparmodus.
+  Schnelleinstellungen. Er pausiert alle Apps außer den wichtigen. Ist eine
+  pausierte App von der Akku-Optimierung ausgenommen, ruht diese Ausnahme so
+  lange (seit Version 10). Pausierte Apps melden sich nicht und wecken dich
+  nicht. „Akkuanzeige“ muss auf der Liste der wichtigen Apps stehen. Er braucht
+  ein ROM mit Googles Extrem-Energiesparmodus.
 - **Sprache:** Deutsch, Englisch oder vereinfachtes Chinesisch. Ohne eigene
   Wahl folgt die App der Handysprache.
 

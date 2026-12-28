@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the full test suite on a connected, rooted phone (adb + su), all suites at the same time (about 40 s).
+# Runs the full test suite on a connected, rooted phone (adb + su), all suites at the same time (about 90 s).
 # Everything runs in its own folder against a simulated /sys and Android: the live display keeps running and no setting of
 # the phone is changed.
 #   sh scripts/device-test.sh          scripts only

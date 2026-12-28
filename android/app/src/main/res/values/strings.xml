@@ -47,7 +47,7 @@
     <string name="settings_extreme">Extreme mode automatically</string>
     <string name="settings_extreme_at">Start extreme mode at</string>
     <string name="settings_extreme_now">Extreme mode now</string>
-    <string name="settings_extreme_info">Pauses all apps except the essential ones. Paused apps send no notifications and do not wake you.</string>
+    <string name="settings_extreme_info">Pauses all apps except the essential ones. Paused apps send no notifications and do not wake you. Their exemptions from battery optimization are suspended meanwhile, too.</string>
     <string name="settings_extreme_apps">Choose essential apps</string>
     <string name="settings_extreme_app_missing">Please add “Fallback Battery Gauge” to the essential apps. Otherwise it would be paused, too.</string>
     <string name="settings_extreme_unsupported">Extreme mode: not available on this device.</string>
