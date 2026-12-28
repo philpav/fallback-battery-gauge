@@ -1,6 +1,7 @@
 # shellcheck shell=sh
 # Sparstufen (v9): unter einer Schwelle Androids Energiesparmodus mit eigenen Bremsen (Stufe 1), darunter
-# Googles Extrem-Energiesparmodus (Stufe 2). Wird nach akku_lib.sh eingebunden (braucht is_num und APP_PKG).
+# Googles Extrem-Energiesparmodus (Stufe 2). Seit v10 ruhen in Stufe 2 auch die Ausnahmen von der Akku-Optimierung.
+# Wird nach akku_lib.sh eingebunden (braucht is_num und APP_PKG).
 #
 # Jede Änderung am Gerät steht VOR dem Schalten in der Zustandsdatei. saver_reset nimmt alles daraus zurück; die
 # Anzeige, stop.sh, service.sh, der Wächter und das Aufräumskript für den nächsten Start benutzen dieselbe Funktion.
@@ -16,6 +17,7 @@ CPU_CAPS="${CPU_CAPS:-0:1555200 3:1651200 7:1708800}"
 FL_PKG=com.google.android.flipendo       # Googles Extrem-Energiesparmodus; seine Dateien: die wichtigen Apps, der Modus
 FL_PREFS="${FL_PREFS:-/data/user_de/0/$FL_PKG/shared_prefs/allowed_app_list_preferences.xml}"
 FL_MODES="${FL_MODES:-/data/user_de/0/$FL_PKG/shared_prefs/settings_preferences.xml}"
+IDLE_FILE="${IDLE_FILE:-/data/system/deviceidle.xml}"   # hier speichert Android die Ausnahmen des Nutzers, fünf Sekunden verzögert
 
 # --- Entscheidung (reine Funktionen) ---
 
@@ -47,8 +49,8 @@ req_new() {       # <nummer> <zuletzt bearbeitet> <jetzt> – Exit 0 nur für ei
   [ "$1" -gt 0 ] && [ "$1" != "$2" ] && [ $(( $3 - $1 )) -le 120 ]
 }
 
-# --- Zustandsdatei: eine Zeile je Schlüssel. Offene Änderungen: low_power, cpu, timeout, extreme, sticky_level.
-#     Keine Änderungen am Gerät: hold (Pause), xoff (Extrem aus), req (letzter Wunsch), seen (Bremsen schon einmal gesetzt).
+# --- Zustandsdatei: eine Zeile je Schlüssel. Offene Änderungen: low_power, cpu, timeout, extreme, sticky_level und
+#     exempt (Apps ohne ihre Ausnahme, mit Komma getrennt). Keine Änderungen am Gerät: hold (Pause), xoff (Extrem aus), req (letzter Wunsch), seen (Bremsen schon einmal gesetzt).
 
 #     Misslingt das Schreiben (Speicher voll), bleibt die Datei, wie sie war: Ohne Notiz nähme niemand mehr etwas zurück.
 
@@ -65,7 +67,10 @@ st_put() {
   fsync "$SAVER_STATE" 2>/dev/null
   return 0
 }
-saver_dirty() { [ -f "$SAVER_STATE" ] && grep -q -E '^(low_power|cpu|timeout|extreme|sticky_level)=' "$SAVER_STATE" 2>/dev/null; }
+SAVER_KEYS='low_power|cpu|timeout|extreme|sticky_level'
+saver_dirty() {   # [schlüssel|schlüssel] – Ist noch eine Änderung am Gerät offen?
+  [ -f "$SAVER_STATE" ] && grep -q -E "^(${1:-$SAVER_KEYS|exempt})=" "$SAVER_STATE" 2>/dev/null
+}
 
 # --- Schalten. Jeder Systemaufruf hat ein Zeitlimit: Ein hängender Dienst darf das Herunterfahren nie aufhalten.
 
@@ -200,7 +205,80 @@ fl_app_listed() { # Steht die eigene App in Googles Liste wichtiger Apps? Unlesb
   [ -r "$FL_PREFS" ] || return 0
   grep -q "name=\"$APP_PKG\" value=\"true\"" "$FL_PREFS"
 }
-app_paused() { q dumpsys package "$APP_PKG" | grep -q 'suspended=true'; }
+pkg_state() {     # <paket> -> paused | free | gone (nicht installiert), leer ohne Auskunft. Es zählt der Hauptnutzer: Im Arbeitsprofil
+  # kann dieselbe App für sich pausiert sein. Eine aktualisierte System-App steht zweimal da, die gültige Fassung zuerst.
+  case "$(q dumpsys package "$1" | grep -m 1 -E '^ *User 0:.* suspended=|^Unable to find package')" in
+    *suspended=true*) echo paused ;;
+    *suspended=false*) echo free ;;
+    Unable*) echo gone ;;
+  esac
+}
+app_paused() { [ "$(pkg_state "$APP_PKG")" = paused ]; }
+
+# --- Ausnahmen von der Akku-Optimierung. Pausieren allein hält eine App nicht auf: Ist sie ausgenommen, laufen ihre Aufträge im
+#     tiefen Standby weiter (Nacht zum 26.12.: ein hängender Auftrag hielt das Handy 163 Minuten wach). Deshalb verliert eine
+#     pausierte App ihre Ausnahme, solange der Extrem-Modus läuft. Es geht nur um die Einträge des Nutzers (user,…).
+
+exempt_list() {   # die ausgenommenen Pakete des Nutzers, eins je Zeile; Exit 1 ohne Auskunft
+  local l
+  l=$(q cmd deviceidle whitelist) && [ -n "$l" ] || return 1
+  printf '%s\n' "$l" | sed -n 's/^user,\([A-Za-z0-9._]*\),[0-9]*$/\1/p'
+}
+
+exempt_sync() {   # [alle] – pausierten Apps die Ausnahme nehmen. Exit 1 nur, wenn der Merker nicht zu schreiben ist: Dann bleibt sie.
+  # Ohne "alle" nur den gemerkten, die wieder auf der Liste stehen (Android nimmt Uhren-Apps bei jeder Verbindung neu auf). Mit
+  # "alle" der ganzen Liste, und wer inzwischen nicht mehr pausiert ist, bekommt seine zurück.
+  local g n p s=x weg="" frei=""
+  g=" $(st_get exempt | tr ',' ' ') "; n=$g
+  [ "${1:-}" = alle ] || [ "$g" != "  " ] || return 0
+  for p in $(exempt_list); do
+    case "$g" in *" $p "*) ;; *) [ "${1:-}" = alle ] || continue ;; esac
+    s=$(pkg_state "$p"); [ -n "$s" ] || break                # keine Auskunft: nicht für jede App erneut warten
+    [ "$s" = paused ] || continue
+    weg="$weg -$p"
+    case "$n" in *" $p "*) ;; *) n="$n$p " ;; esac
+  done
+  if [ -n "$weg" ]; then
+    [ "$n" = "$g" ] || st_put exempt "$(printf '%s,' $n | sed 's/,$//')" || return 1
+    q cmd deviceidle whitelist $weg > /dev/null
+  fi
+  if [ "${1:-}" != alle ] || [ -z "$s" ]; then return 0; fi
+  for p in $g; do
+    s=$(pkg_state "$p"); [ -n "$s" ] || break
+    [ "$s" != free ] || frei="$frei $p"
+  done
+  [ -z "$frei" ] || exempt_back $frei
+  return 0
+}
+
+exempt_back() {   # [paket …] – Ausnahmen zurückgeben, ohne Angabe alle gemerkten. Exit 0: davon ist nichts mehr gemerkt,
+  # 1: Android hat nicht alle angenommen, 2: angenommen, aber noch nicht gespeichert. Gestrichen wird erst, was gespeichert ist:
+  # Ginge das Handy vorher aus, wäre die Ausnahme sonst für immer weg.
+  local g o p plus="" rest="" rc=0 nl='
+'
+  g=$(st_get exempt | tr ',' ' ')
+  [ $# -gt 0 ] || set -- $g
+  [ $# -gt 0 ] || return 0
+  for p in "$@"; do plus="$plus +$p"; done
+  o="$nl$(q cmd deviceidle whitelist $plus)$nl"
+  for p in $g; do
+    case " $* " in
+      *" $p "*)
+        case "$o" in
+          *"${nl}Unknown package: $p$nl"*) continue ;;       # deinstalliert
+          *"${nl}Added: $p$nl"*) if idle_saved "$p"; then continue; fi; [ $rc = 1 ] || rc=2 ;;
+          *) rc=1 ;;
+        esac ;;
+    esac
+    rest="$rest,$p"
+  done
+  if [ -n "$rest" ]; then st_put exempt "${rest#,}"; else st_del exempt; fi || [ $rc = 1 ] || rc=2
+  return $rc
+}
+idle_saved() {    # <paket> – Steht die Ausnahme in Androids Datei? Speichert ein ROM anders, genügt Androids Antwort.
+  grep -q '<config' "$IDLE_FILE" 2>/dev/null || return 0
+  grep -qF "<wl n=\"$1\"" "$IDLE_FILE"
+}
 
 ex_on() {         # Exit 0 = läuft, 1 = Fehler, 2 = die eigene App würde pausiert (keine Zahl, keine Warnung, keine Kachel)
   local i=0 m
@@ -213,6 +291,7 @@ ex_on() {         # Exit 0 = läuft, 1 = Fehler, 2 = die eigene App würde pausi
     while app_paused && [ $i -lt 5 ]; do i=$(( i + 1 )); sleep "$SAVER_PAUSE"; done
     return 2
   fi
+  exempt_sync alle                                           # erst jetzt sind die Apps pausiert
   return 0
 }
 
@@ -220,6 +299,8 @@ ex_on() {         # Exit 0 = läuft, 1 = Fehler, 2 = die eigene App würde pausi
 ex_off() {        # [modus] – beenden; ohne Angabe zurück auf den gemerkten Modus. Exit 0 nur, wenn es bestätigt ist.
   # Der Aufruf ist auch nötig, wenn der Energiesparmodus schon aus ist: Nicht jedes ROM sagt es der App (25.12.: 162 Apps blieben pausiert).
   local o m
+  # Zuerst die Ausnahmen, solange die Apps noch pausiert sind: So läuft keine ohne sie. Fehlt noch etwas, folgt es in der nächsten Runde.
+  exempt_back
   o=$(st_get extreme)
   if [ -z "$o" ]; then
     # Von Hand aus, ohne dass das Modul Extrem eingeschaltet hat: Steht Googles App auf "immer", gilt es trotzdem
@@ -237,10 +318,12 @@ ex_off() {        # [modus] – beenden; ohne Angabe zurück auf den gemerkten M
   st_del extreme
 }
 
-saver_reset() {   # nimmt alles zurück, was offen ist (erst Extrem, dann die Bremsen); Exit 0 nur, wenn nichts mehr offen ist
+saver_reset() {   # nimmt alles zurück, was offen ist (erst Extrem, dann die Bremsen). Exit 0: nichts mehr offen, 1: noch nicht alles
+  # zurückgenommen, 2: alles zurück, Android muss die Ausnahmen nur noch speichern (dauert ein paar Sekunden)
   saver_dirty || return 0
   ex_off; brakes_off; sticky_back
-  ! saver_dirty
+  if saver_dirty "$SAVER_KEYS"; then return 1; fi
+  exempt_back
 }
 
 cleanup_write() { # <ordner der skripte> – ein Skript für den nächsten Start: Ist das Modul dann abgeschaltet oder entfernt, läuft

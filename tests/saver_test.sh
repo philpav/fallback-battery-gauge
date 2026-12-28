@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests für saver_lib.sh (Sparstufen, v9): Entscheidung, Zustandsdatei, Schalten und Rücknahme.
+# Tests für saver_lib.sh (Sparstufen, v9; Ausnahmen von der Akku-Optimierung, v10): Entscheidung, Zustandsdatei, Schalten und Rücknahme.
 # Läuft auf dem Rechner, in der CI und auf dem Handy, ohne echte Einstellungen anzufassen:
 #   AKKU_DIR=module/files sh tests/saver_test.sh
 # akku_test.sh ruft diese Datei am Ende mit derselben Shell auf.
@@ -155,6 +155,56 @@ fresh; fl_select aggressive; brakes_on 0; : > "$T/fl_on"; : > "$T/fl_dead"; brak
 eq "1 0 1" "$? $(sv global.low_power) $(st_get low_power)" "x9c Googles App stumm: bleibt vorgemerkt"
 rm -f "$T/fl_dead"; brakes_off; eq "0 off " "$? $(fl_state) $(st_get low_power)" "x9c nächste Runde: aus, nichts offen"
 fresh; eq 0 "$(ex fl_installed)" "x5 vorhanden"; : > "$T/no_fl"; eq 1 "$(ex fl_installed)" "x5 nicht vorhanden"
+
+# --- Ausnahmen von der Akku-Optimierung (v10) ---
+# U, S und W sind ausgenommen, W ist eine wichtige App. Ihre Namen beginnen gleich, damit ungenaue Vergleiche auffallen.
+U=com.foo; S=com.foo.bar; W=com.foo.baz; N=com.neu
+kurz() { LC_ALL=C sort | sed -e "s/^$U\$/U/" -e "s/^$S\$/S/" -e "s/^$W\$/W/" -e "s/^$N\$/N/" | tr '\n' ' ' | sed 's/ $//'; }
+liste() { kurz < "$T/idle"; }                                          # wer gerade ausgenommen ist
+gemerkt() { st_get exempt | tr ',' '\n' | kurz; }
+rufe() { grep -c "^cmd deviceidle whitelist $1" "$T/calls"; }          # <-|+> Aufrufe, die Ausnahmen nehmen oder zurückgeben
+zeile() { x=$(grep -n -- "$1" "$T/calls" | tail -n 1 | cut -d: -f1); echo "${x:-0}"; }
+lage() { fresh; echo 1 > "$T/s/global.low_power"; fake_exempt $U $S $W; fake_wichtig $W; }    # vom Modul ist noch nichts gemerkt
+lage; ex_on; eq "0 W U S" "$? $(liste) $(gemerkt)" "e1 pausierte Apps verlieren ihre Ausnahme"
+ex_off; eq "0 U S W 1" "$? $(liste) $(ex saver_dirty)" "e1 danach wie vorher, nichts offen"
+# Reihenfolge: pausieren, merken (auf dem Speicher), wegnehmen; zurückgeben, dann erst fortsetzen. Je ein Aufruf für alle.
+lage; ex_on; a=$(zeile update_flipendo_mode:i:1); b=$(zeile "^fsync $SAVER_STATE"); c=$(zeile '^cmd deviceidle whitelist -')
+[ "$a" -gt 0 ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ] && x=ja || x="nein ($a $b $c)"; eq "ja 1" "$x $(rufe -)" "e2 Reihenfolge beim Einschalten"
+ex_off; a=$(zeile '^cmd deviceidle whitelist +'); b=$(zeile update_flipendo_mode:i:0)
+[ "$a" -gt 0 ] && [ "$a" -lt "$b" ] && x=ja || x="nein ($a $b)"; eq "ja 1" "$x $(rufe +)" "e2 Reihenfolge beim Ausschalten"
+eq 0 "$(grep '^cmd deviceidle whitelist [-+]' "$T/calls" | grep -cE "$W|vending|shell")" "e3 wichtige Apps und die Listen des ROMs bleiben unberührt"
+# Android nimmt U wieder auf die Liste (Uhren-Apps bei jeder Verbindung), und N wird neu ausgenommen
+lage; ex_on; fake_exempt $U $N; exempt_sync; eq "0 W N U S" "$? $(liste) $(gemerkt)" "e4 jede Runde: die gemerkten Apps"
+exempt_sync alle; eq "0 W U S N" "$? $(liste) $(gemerkt)" "e4 alle: auch neu ausgenommene, der Merker wächst"
+ex_off; eq "U S W N" "$(liste)" "e4 alle bekommen sie zurück"
+lage; ex_on; fake_wichtig $W $S; exempt_sync; eq "W U S" "$(liste) $(gemerkt)" "e5 jede Runde: S noch nicht zurück"
+exempt_sync alle; eq "S W U" "$(liste) $(gemerkt)" "e5 alle: S ist jetzt wichtig und bekommt sie zurück"
+# Android speichert die Liste verzögert. Geht das Handy vorher aus, muss der nächste Start die Ausnahme noch einmal zurückgeben.
+lage; ex_on; echo nie > "$T/idle_spaet"; saver_reset; eq "2 U S W U S" "$? $(liste) $(gemerkt)" "e6 zurück, aber noch nicht gespeichert"
+fake_idle_neustart; eq W "$(liste)" "e6 Vorbedingung: das Handy ging vorher aus"
+saver_reset; eq "2 U S W" "$? $(liste)" "e6 nach dem Start wieder zurückgegeben"
+fake_idle_save; saver_reset; eq "0 U S W " "$? $(liste) $(gemerkt)" "e6 gespeichert: nichts mehr gemerkt"
+lage; echo nie > "$T/idle_spaet"; ex_on; : > "$T/idle_dead"; saver_reset
+eq "1 U S" "$? $(gemerkt)" "e7 Android antwortet nicht: bleibt gemerkt, auch wenn die alte Datei sie noch enthält"
+rm -f "$T/idle_dead"; saver_reset; eq "0 U S W " "$? $(liste) $(gemerkt)" "e7 danach zurück"
+lage; ex_on; fake_uninstall $S; saver_reset; eq "0 U W " "$? $(liste) $(gemerkt)" "e8 deinstalliert: fällt aus dem Merker"
+lage; ex_on; echo nie > "$T/idle_spaet"; fake_uninstall $S; saver_reset; eq "2 U" "$? $(gemerkt)" "e8 nur die deinstallierte"
+lage; ex_on; : > "$T/fl_dead"; ex_off; eq "1 0 U S W" "$? $(st_get extreme) $(liste)" "e9 Googles App stumm: die Ausnahmen kommen trotzdem zurück"
+# Ein anderes ROM speichert anders: nicht auf einen Eintrag warten, den es nie gibt
+for x in fehlt abx; do
+  lage; ex_on; IDLE_FILE="$T/idle.$x"; [ $x = abx ] && printf 'ABX\000\002com.foo' > "$IDLE_FILE"
+  saver_reset; eq "0 U S W " "$? $(liste) $(gemerkt)" "e10 Datei $x: Androids Antwort genügt"; IDLE_FILE="$T/deviceidle.xml"
+done
+lage; : > "$T/fl_on"; o=$SAVER_STATE; SAVER_STATE="$T/fehlt/state"; exempt_sync alle 2>/dev/null; x=$?; SAVER_STATE=$o
+eq "1 0 U S W" "$x $(rufe -) $(liste)" "e11 nicht gemerkt, also auch nicht weggenommen"
+lage; for f in apps idle; do echo 'com.a;b' >> "$T/$f"; done; ex_on; ex_off; eq 0 "$(grep -c 'com\.a' "$T/calls")" "e12 fremde Zeichen im Paketnamen"
+lage; : > "$T/fl_dead"; ex_on; eq "1 0 U S W" "$? $(rufe -) $(liste)" "e13 Extrem startet nicht: nichts weggenommen"
+lage; echo '<map></map>' > "$FL_PREFS"; ex_on; eq "2 0 U S W" "$? $(rufe -) $(liste)" "e13 eigene App fehlt: nichts weggenommen"
+lage; : > "$T/fl_on"; : > "$T/pkg_dead"; exempt_sync alle; eq "1 0 U S W" "$(grep -c . "$T/pkg_calls") $(rufe -) $(liste)" "e14 Paketdienst stumm: nur einmal fragen"
+lage; : > "$T/user10"; eq "free 1" "$(pkg_state $U) $(ex app_paused)" "e15 nur im Arbeitsprofil pausiert"
+: > "$T/fl_on"; eq "paused free gone" "$(pkg_state $U) $(pkg_state $W) $(pkg_state com.fehlt)" "e15 pausiert, wichtig, nicht installiert"
+: > "$T/pkg_dead"; eq "" "$(pkg_state $U)" "e15 keine Auskunft"
+fresh; brakes_on 0; ex_on; : > "$T/calls"; exempt_sync; saver_reset; eq "0 0" "$? $(grep -c deviceidle "$T/calls")" "e16 nichts gemerkt: kein Aufruf"
 
 # --- Nach dem Laden: Android soll den Energiesparmodus nicht zurückholen ---
 fresh; brakes_on 0; fake_plug; sticky_clear 1

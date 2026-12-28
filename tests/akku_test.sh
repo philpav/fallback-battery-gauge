@@ -288,8 +288,12 @@ assert_eq charging "$(cable_state 1 Charging 2000)"       "cable ohne Akkustrom 
 assert_eq none     "$(cable_state 0 Discharging -17 300)" "cable ohne Kabel"
 
 
-# Sparstufen und Deinstallation (v9) mit derselben Shell in Subshells: so laufen sie in der CI ohne eigenen Schritt mit
-( . "$(dirname "$0")/saver_test.sh" ) || fail=$((fail+1))
-( . "$(dirname "$0")/check_uninstall.sh" ) || fail=$((fail+1))
+# Sparstufen und Deinstallation (v9) mit derselben Shell in Subshells: so laufen sie in der CI ohne eigenen Schritt mit.
+# Beide gleichzeitig, jede in ihrem eigenen Ordner: Nacheinander dauerten sie am Handy eineinhalb Minuten.
+AUS="${TMPDIR:-/data/local/tmp}/akkutest.$$"
+( . "$(dirname "$0")/saver_test.sh" ) > "$AUS.1" 2>&1 & P1=$!
+( . "$(dirname "$0")/check_uninstall.sh" ) > "$AUS.2" 2>&1 & P2=$!
+wait $P1 || fail=$((fail+1)); wait $P2 || fail=$((fail+1))
+cat "$AUS.1" "$AUS.2"; rm -f "$AUS.1" "$AUS.2"
 
 if [ $fail -eq 0 ]; then echo "PASS $pass"; exit 0; else echo "FAILED $fail, PASS $pass"; exit 1; fi

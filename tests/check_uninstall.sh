@@ -45,5 +45,13 @@ rm -f "$SAVER_STATE"; fake_reset; fake_cpufreq "$FC"; brakes_on 0; ex_on; sh "$M
 # f) das Modul ist nur abgeschaltet -> das Skript räumt auf
 sh "$M/uninstall.sh"; : > "$AKKU_MODDIR/disable"; sh "$S"; fort
 [ "$(zustand)" = "0 $CPU_FREE 60000 off" ] && [ ! -e "$S" ] && ok || bad "f: bei abgeschaltetem Modul [$(zustand)]"
+# g) nur noch Ausnahmen von der Akku-Optimierung sind offen (v10), und Android speichert sie erst zwei Sekunden nach der Rückgabe
+#    -> das Skript bleibt, bis sie gespeichert sind
+fake_reset; fake_exempt com.foo com.foo.bar; echo 1 > "$FA/s/global.low_power"; ex_on; st_del extreme; rm -f "$FA/fl_on"
+[ "$(cat "$FA/idle")$(sed 's/=.*//' "$SAVER_STATE")" = exempt ] && ok || bad "g: Vorbedingung [$(cat "$FA/idle")] [$(cat "$SAVER_STATE")]"
+echo 2 > "$FA/idle_spaet"; CLEANUP_PAUSE=1; sh "$M/uninstall.sh"; [ -x "$S" ] && ok || bad "g: kein Skript für den nächsten Start"
+sh "$S"; fort; [ "$(cat "$FA/idle")" = "com.foo
+com.foo.bar" ] && ok || bad "g: Ausnahmen nicht zurückgegeben [$(cat "$FA/idle")]"
+grep -q '"com.foo.bar"' "$IDLE_FILE" && [ ! -e "$S" ] && [ ! -e "$SAVER_STATE" ] && ok || bad "g: Skript weg, bevor Android gespeichert hat, oder es bleibt liegen"
 rm -rf "$T"
 if [ $fail -eq 0 ]; then echo "PASS $pass (uninstall)"; exit 0; else echo "FAILED $fail, PASS $pass"; exit 1; fi
