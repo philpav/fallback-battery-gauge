@@ -41,6 +41,21 @@
                 android:value="true" />
         </service>
 
+        <!-- v10: a long press on the tile. It only passes on to Google's list of essential apps, hence no display and a task
+             of its own. Without it Android would show the app info. Like the tile, only the system may start it. -->
+        <activity
+            android:name=".EssentialAppsActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".UpdateReceiver"
             android:directBootAware="true"

@@ -146,3 +146,4 @@
 - **Nachbildung:** Ihr verzögertes Speichern hielt unter mksh die Ausgabe offen, und jeder Aufruf dauerte fünf Sekunden. Das echte Android antwortet sofort.
 - **`akku_test.sh`** lässt seine beiden Unterreihen gleichzeitig laufen.
 - **`real_test.sh`** wählt als Testapp nie eine Ausnahme des Nutzers. In Stufe 2 stehen diese gerade nicht auf der Liste, und die Testapp verliert ihre Ausnahme am Ende für immer. Vor dem echten Android lief er gegen das nachgebaute: Die richtige Fassung besteht, drei absichtlich kaputte fallen mit dem passenden Grund durch.
+- **Zusätzlich, auf Wunsch des Nutzers (28.12.):** Langes Tippen auf die Kachel öffnet Googles Liste der wichtigen Apps, bisher zeigte Android die App-Infos. `EssentialAppsActivity` meldet sich dafür an (`QS_TILE_PREFERENCES`), hat keinen eigenen Bildschirm und reicht nur weiter. Ohne Googles App öffnet sie die Einstellungen. Tests: `ManifestTest` in der CI, `x6` in `app_test.sh` am Gerät.

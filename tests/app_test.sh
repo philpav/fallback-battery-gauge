@@ -159,6 +159,15 @@ stx 35 3790 none off ok; down
 grep -q "to the essential apps. Otherwise" $UI 2>/dev/null && bad "x5: Hinweis app_missing bleibt stehen" || ok
 rm -f $UI
 input keyevent KEYCODE_BACK
+# x6) v10: langes Tippen auf die Kachel öffnet Googles Liste der wichtigen Apps, nicht die App-Infos. Ohne Googles App die Einstellungen.
+A=android.service.quicksettings.action.QS_TILE_PREFERENCES
+cmd package query-activities --brief -a $A 2>/dev/null | grep -q "$P/.EssentialAppsActivity" && ok || bad "x6: langes Tippen führt nur zu den App-Infos"
+if cmd package query-activities --brief -a android.settings.batterysaver.flipendo 2>/dev/null | grep -q flipendo/; then Z=com.google.android.flipendo/; else Z=$P/.SettingsActivity; fi
+am start -a $A -p $P >/dev/null 2>&1; sleep 2
+dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|ResumedActivity" | grep -q "$Z" && ok || bad "x6: nach langem Tippen steht nicht $Z im Vordergrund"
+input keyevent KEYCODE_BACK
+# nur das System darf sie öffnen
+su 2000 -c "am start -a $A -n $P/.EssentialAppsActivity" 2>&1 | grep -qi 'permission denial\|SecurityException' && ok || bad "x6: auch andere dürfen die Seite öffnen"
 clear
 
 lang "$PREV"

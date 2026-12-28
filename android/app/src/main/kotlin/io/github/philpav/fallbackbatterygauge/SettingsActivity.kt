@@ -19,9 +19,6 @@ import android.widget.TextView
 import android.widget.Toast
 import android.provider.Settings as SystemSettings
 
-/** Google's list of essential apps, which the extreme battery saver leaves running. */
-private const val ACTION_ESSENTIAL_APPS = "android.settings.batterysaver.flipendo"
-
 /** The app's only screen (opened from the app icon): charge limit, shutdown, power saving and language. */
 class SettingsActivity : Activity() {
     private lateinit var settings: Settings
@@ -105,7 +102,9 @@ class SettingsActivity : Activity() {
         extremeAt.onItemSelectedListener = onSelected { i -> save { it.copy(extremePct = SAVER_OPTIONS_PCT[i]) } }
 
         findViewById<Switch>(R.id.extreme_now).setOnCheckedChangeListener { _, on -> if (!rendering) request.send(on) }
-        findViewById<Button>(R.id.extreme_apps).setOnClickListener { openEssentialApps() }
+        findViewById<Button>(R.id.extreme_apps).setOnClickListener {
+            if (!openEssentialApps(this)) Toast.makeText(this, R.string.settings_extreme_unsupported, Toast.LENGTH_LONG).show()
+        }
 
         findViewById<Button>(R.id.language).setOnClickListener { openLanguageSettings() }
     }
@@ -190,14 +189,6 @@ class SettingsActivity : Activity() {
     private fun onSelected(action: (Int) -> Unit) = object : AdapterView.OnItemSelectedListener {
         override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) = action(position)
         override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-    }
-
-    private fun openEssentialApps() {
-        try {
-            startActivity(Intent(ACTION_ESSENTIAL_APPS))
-        } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, R.string.settings_extreme_unsupported, Toast.LENGTH_LONG).show()
-        }
     }
 
     /** Android's per-app language page; ROMs without it get the app details instead. */

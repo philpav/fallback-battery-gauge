@@ -182,7 +182,8 @@ unplugged phone, turning it off always works. After turning it off by hand the
 automatic stays off until the next charge. The same goes for Android's own
 battery saver switch: if you turn it off, the module ends the stage and waits
 for the next charge. If you change the screen timeout meanwhile, your value
-stays.
+stays. A long press on the tile opens the list of essential apps (since
+version 10).
 
 **Essential apps.** Paused apps show no notifications and do not ring.
 Google's own phone, messages, clock and camera apps, the Play Store and the
@@ -627,8 +628,8 @@ module/            contents of the installable zip
 android/           the companion app (Kotlin, no AndroidX, no internet)
   app/src/main/…   UpdateReceiver (root-only), Notifier (number icon), Update (display model),
                    SettingsActivity + Settings (settings.conf), Saver + ExtremeTileService (extreme mode by hand),
-                   texts in values/, values-de/, values-zh-rCN/
-  app/src/test/…   unit tests (display model, settings, translations), run in CI
+                   EssentialAppsActivity (long press on the tile), texts in values/, values-de/, values-zh-rCN/
+  app/src/test/…   unit tests (display model, settings, translations, manifest), run in CI
 update.json        version info for the root manager's update check
 tests/
   akku_test.sh        unit tests, run on the device and in CI; also runs the next two
@@ -740,8 +741,9 @@ Ein Tipp auf das App-Symbol öffnet die Einstellungen:
   Schnelleinstellungen. Er pausiert alle Apps außer den wichtigen. Ist eine
   pausierte App von der Akku-Optimierung ausgenommen, ruht diese Ausnahme so
   lange (seit Version 10). Pausierte Apps melden sich nicht und wecken dich
-  nicht. „Akkuanzeige“ muss auf der Liste der wichtigen Apps stehen. Er braucht
-  ein ROM mit Googles Extrem-Energiesparmodus.
+  nicht. „Akkuanzeige“ muss auf der Liste der wichtigen Apps stehen. Langes
+  Tippen auf die Kachel öffnet diese Liste (seit Version 10). Der Extrem-Modus
+  braucht ein ROM mit Googles Extrem-Energiesparmodus.
 - **Sprache:** Deutsch, Englisch oder vereinfachtes Chinesisch. Ohne eigene
   Wahl folgt die App der Handysprache.
 

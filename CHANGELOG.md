@@ -12,6 +12,8 @@ versions are the module's `versionCode`.
   afterwards. Until now such an app could go on running its jobs in deep sleep
   and keep the phone awake. Apps on Google's list of essential apps keep their
   exemption.
+- A long press on the tile „Extreme mode“ opens Google's list of essential apps.
+  Until now it led to Android's app info.
 
 ### Changed
 - `stop.sh` can take up to 8 seconds longer: Android saves a returned exemption
