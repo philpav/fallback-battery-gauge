@@ -208,7 +208,8 @@ fl_app_listed() { # Steht die eigene App in Googles Liste wichtiger Apps? Unlesb
 }
 pkg_state() {     # <paket> -> paused | free | gone (nicht installiert), leer ohne Auskunft. Es zählt der Hauptnutzer: Im Arbeitsprofil
   # kann dieselbe App für sich pausiert sein. Eine aktualisierte System-App steht zweimal da, die gültige Fassung zuerst.
-  case "$(q dumpsys package "$1" | grep -m 1 -E '^ *User 0:.* suspended=|^Unable to find package')" in
+  # Einfache Muster statt grep -E: Bei einer App mit 1,7 MB Ausgabe sind es 0,1 statt 0,33 s, und der Nutzer wartet auf die Kachel (28.12.).
+  case "$(q dumpsys package "$1" | grep -m 1 -e 'User 0:.* suspended=' -e '^Unable to find package')" in
     *suspended=true*) echo paused ;;
     *suspended=false*) echo free ;;
     Unable*) echo gone ;;
