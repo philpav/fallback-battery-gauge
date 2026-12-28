@@ -57,14 +57,18 @@ req_new() {       # <nummer> <zuletzt bearbeitet> <jetzt> – Exit 0 nur für ei
 
 st_get() { sed -n "s/^$1=//p" "$SAVER_STATE" 2>/dev/null | tail -n 1; }
 st_rest() { [ ! -f "$SAVER_STATE" ] || grep -v "^$1=" "$SAVER_STATE" || [ $? = 1 ]; }   # die anderen Zeilen (grep: 1 = keine)
+# Dieser Akku fällt auch hart aus (20.12., danach standen Nullbytes in log.csv). Android sichert seine Einstellungen selbst, also muss
+# die Notiz vorher auf dem Speicher stehen. Das gilt auch beim Streichen: Die anderen Zeilen stehen danach nur noch in der neuen
+# Datei, und eine zurückgegebene Ausnahme speichert Android erst fünf Sekunden später. Nur das Gerät kennt den Befehl fsync.
 st_del() {
   [ -f "$SAVER_STATE" ] || return 0
-  st_rest "$1" > "$SAVER_STATE.$$" && mv "$SAVER_STATE.$$" "$SAVER_STATE"
+  grep -q "^$1=" "$SAVER_STATE"; [ $? != 1 ] || return 0     # steht nicht darin: nichts neu schreiben
+  st_rest "$1" > "$SAVER_STATE.$$" && mv "$SAVER_STATE.$$" "$SAVER_STATE" || return 1
+  fsync "$SAVER_STATE" 2>/dev/null
+  return 0
 }
 st_put() {
   { st_rest "$1" && echo "$1=$2"; } > "$SAVER_STATE.$$" && mv "$SAVER_STATE.$$" "$SAVER_STATE" || return 1
-  # Dieser Akku fällt auch hart aus (20.12., danach standen Nullbytes in log.csv). Android sichert seine Einstellungen selbst,
-  # also muss die Notiz vorher auf dem Speicher stehen. Nur das Gerät kennt den Befehl fsync.
   fsync "$SAVER_STATE" 2>/dev/null
   return 0
 }

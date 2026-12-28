@@ -159,6 +159,7 @@ echo "package:/x.apk"
 END
   printf '#!/bin/sh\n# su 2000 -c "<befehl>"\nshift 2; exec sh -c "$1"\n' > "$FA/bin/su"
   for c in am svc fsync; do printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$c" "$FA" > "$FA/bin/$c"; done
+  echo "cp \"\$1\" \"$FA/gesichert\"" >> "$FA/bin/fsync"    # was davon sicher auf dem Speicher steht, siehe fake_stromausfall
   # Die Zähler oben beginnen mit einer Statusmeldung, damit sie immer an derselben Stelle der Runde stehen
   cat >> "$FA/bin/am" <<END
 case "\$*" in *"kind status"*) for x in lp conf; do [ -f "$FA/\${x}_user" ] && mv "$FA/\${x}_user" "$FA/\${x}_armed"; done ;; esac
@@ -176,7 +177,7 @@ END
 
 fake_reset() {    # Ausgangslage: Energiesparmodus aus, Abschaltzeit 60 s, eigene App in Googles Liste, kein Kabel
   rm -rf "$FA/s" "$FA"/fl_* "$FA/plugged" "$FA/pending" "$FA/reason" "$FA/app_paused" "$FA/no_fl" "$FA/pm_dead" "$FA/dead" "$FA"/lp_* "$FA"/conf_* \
-    "$FA"/idle_* "$FA"/pkg_* "$FA/user10"
+    "$FA"/idle_* "$FA"/pkg_* "$FA/user10" "$FA/gesichert"
   mkdir -p "$FA/s"; : > "$FA/calls"
   echo 0 > "$FA/s/global.low_power"; echo 60000 > "$FA/s/system.screen_off_timeout"
   echo savings_mode_mild_key > "$FA/s/secure.extra_automatic_power_save_mode"; "$FA/bin/fl_select" mild
@@ -199,6 +200,10 @@ fake_uninstall() { # <paket> – deinstallieren; Android nimmt es dabei auch von
 }
 fake_idle_save() { "$FA/bin/idle_save"; }                                            # die Wartezeit ist um
 fake_idle_neustart() { sed -n 's/^<wl n="\(.*\)" \/>$/\1/p' "$FA/deviceidle.xml" > "$FA/idle"; }   # es gilt, was gespeichert war
+fake_stromausfall() { # der Akku fällt hart aus: Eine seit dem letzten fsync ersetzte Notiz ist dann leer (wie log.csv am 20.12.)
+  [ ! -f "$SAVER_STATE" ] || cmp -s "$SAVER_STATE" "$FA/gesichert" || : > "$SAVER_STATE"
+  fake_idle_neustart
+}
 
 fake_conf() {     # <datei> – sed und cat in <ordner>/lesen, die das Lesen dieser Datei mitzählen (siehe conf_user)
   local t; mkdir -p "$FA/lesen"

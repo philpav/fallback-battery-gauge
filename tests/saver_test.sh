@@ -209,6 +209,10 @@ fresh; brakes_on 0; ex_on; : > "$T/calls"; exempt_sync; saver_reset; eq "0 0" "$
 lage; ex_on; fake_wichtig $W $S; : > "$T/idle_dead"; : > "$T/calls"; exempt_sync alle; eq 1 "$(grep -c deviceidle "$T/calls")" "e17 stumm beim Nachsehen: ein Aufruf"
 : > "$T/calls"; saver_reset; eq "1 1" "$? $(grep -c deviceidle "$T/calls")" "e17 stumm beim Zurückgeben: ein Aufruf"
 lage; ex_on; echo nie > "$T/idle_spaet"; saver_reset; : > "$T/calls"; saver_reset; eq "2 0" "$? $(grep -c '^fsync' "$T/calls")" "e18 unveränderter Merker: nicht neu geschrieben"
+# Der Akku fällt gleich nach dem Ende hart aus, Android hat die Liste noch nicht gespeichert: Der Merker muss auch dann auf dem Speicher
+# stehen, wenn danach noch andere Einträge gestrichen wurden (Durchsicht 28.12.)
+lage; brakes_on 0; ex_on; echo nie > "$T/idle_spaet"; saver_reset; eq "2 U S" "$? $(gemerkt)" "e19 Vorbedingung: zurück, aber noch gemerkt"
+fake_stromausfall; saver_reset; eq "U S W" "$(liste)" "e19 Stromausfall gleich danach: Ausnahmen wieder da"
 
 # --- Nach dem Laden: Android soll den Energiesparmodus nicht zurückholen ---
 fresh; brakes_on 0; fake_plug; sticky_clear 1
