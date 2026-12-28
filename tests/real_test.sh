@@ -26,8 +26,7 @@ zustand() {
   echo "$(settings get global low_power) $(cat "$CPU"/policy[037]/scaling_max_freq | tr '\n' '/') $(settings get system screen_off_timeout)" \
     "$(settings get global wifi_scan_always_enabled)$(settings get global ble_scan_always_enabled) $(fl_state) $(fl_mode) $(paused)"
 }
-ausgenommen() { exempt_list | grep -Fxq "$1"; }
-ohne_x() { ! ausgenommen "$X"; }
+ohne_x() { local l; l=$(exempt_list) && ! printf '%s\n' "$l" | grep -Fxq "$X"; }                   # ohne Antwort von Android: nein
 alle_da() { # Jede frühere Ausnahme steht wieder da. Mehr dürfen es sein: Android trägt Uhren-Apps bei jeder Verbindung selbst nach
   local p l; l=" $(exempt_list | tr '\n' ' ')"
   for p in $LISTE; do case "$l" in *" $p "*) ;; *) Z="$Z, aber $p ist nicht mehr ausgenommen"; return 1 ;; esac; done
@@ -49,7 +48,8 @@ voll() { # <name> – gilt Stufe 2 ganz, und läuft die eigene App weiter?
 }
 such_x() { # in Stufe 2: eine pausierte App, die auf keiner Liste steht und auch vorher auf keiner stand. Die Apps des Nutzers fehlen dort
   # jetzt nur vorübergehend: Eine davon verlöre ihre Ausnahme am Ende des Tests für immer.
-  local p l; l="$(cmd deviceidle whitelist)$(printf ' ,%s,' $LISTE0)"
+  local p l; l=$(q cmd deviceidle whitelist) && [ -n "$l" ] || return 0
+  l="$l$(printf ' ,%s,' $LISTE0)"
   for p in $(pm list packages -3 | sed -n 's/^package:\([A-Za-z0-9._]*\)$/\1/p'); do
     case "$l" in *",$p,"*) continue ;; esac
     if [ "$(pkg_state "$p")" = paused ]; then echo "$p"; return 0; fi
@@ -85,7 +85,8 @@ basis() { # <modus 0|1|2> – so steht Googles App vor dem Versuch; ohne Energie
 }
 start() { : > "$C"; INTERVAL=1 sh "$D/akkuanzeige.sh" --sysroot "$F" >> "$D/out" 2>&1 & BG=$!; bis 10 grep -q 'kind status' "$C"; }
 schluss() {
-  trap '' EXIT; AKKU_SYSROOT="$F" sh "$D/stop.sh" > /dev/null 2>&1; [ -f "$D/pid.guard" ] && kill "$(cat "$D/pid.guard")" 2>/dev/null
+  trap '' EXIT; trap : TERM INT                                 # läuft jetzt zu Ende. Nicht '': Das erbten die Befehle und liefen über ihr Zeitlimit
+  AKKU_SYSROOT="$F" sh "$D/stop.sh" > /dev/null 2>&1; [ -f "$D/pid.guard" ] && kill "$(cat "$D/pid.guard")" 2>/dev/null
   i=0; while saver_reset; rc=$?; [ $rc != 0 ] && [ $i -lt 10 ]; do i=$((i+1)); sleep 1; done
   [ "$(fl_mode)" = "$MODUS" ] || fl_set_mode "$MODUS"; VORHER=$ALLES; LISTE=$LISTE0
   # X erst jetzt von der Liste nehmen: Solange sie gemerkt ist, trüge saver_reset sie wieder ein
@@ -94,19 +95,28 @@ schluss() {
   if [ "$STICKY" = 1 ]; then cmd battery unplug; cmd power set-mode 1 > /dev/null; fi
   cmd battery reset
   if ! bis 15 wie_vorher; then fl_set_mode "$MODUS"; bis 10 wie_vorher || bad "ENDE: nicht wie vorher [$Z] statt [$VORHER]"; fi
+  # Hat das geprüfte Modul eine Ausnahme des Nutzers nicht zurückgegeben, tut es der Test: Er hat sich die Liste selbst gemerkt
+  if ! alle_da; then
+    for p in $LISTE0; do q cmd deviceidle whitelist "+$p" > /dev/null; done
+    if bis 5 alle_da; then echo "  ENDE: die fehlenden Ausnahmen hat der Test selbst zurückgegeben"
+    else bad "ENDE: Es fehlen Ausnahmen. Von Hand zurückgeben, vorher waren es: $LISTE0"; fi
+  fi
+  [ $rc = 0 ] || bad "ENDE: noch offen: $(tr '\n' ' ' < "$SAVER_STATE"). Die Notiz bleibt in $D liegen"
   [ $fail -eq 0 ] || { echo "--- Ausgabe der Anzeige"; tail -40 "$D/out"; echo "--- letzte Meldungen"; tail -15 "$C"; }
-  if [ $rc = 0 ]; then rm -rf "$D"
-  else bad "ENDE: noch offen: $(tr '\n' ' ' < "$SAVER_STATE"). Die Notiz bleibt in $D liegen. Ausnahmen vorher: $LISTE"; fi
+  [ $rc != 0 ] || rm -rf "$D"
   if [ $fail -eq 0 ]; then echo "PASS $pass"; exit 0; else echo "FAILED $fail, PASS $pass"; exit 1; fi
 }
 
 MODUS=$(fl_mode); TMO=$(settings get system screen_off_timeout); [ "$TMO" -le 30000 ] || TMO=30000
 ALLES=$(zustand); VORHER=$ALLES; echo "  vorher: $VORHER"
 # Startet das Handy mitten im Test neu, räumt niemand auf: Dann lassen sich die Ausnahmen mit dieser Zeile von Hand zurückgeben
-LISTE0=$(exempt_list | tr '\n' ' '); LISTE=$LISTE0; echo "  ausgenommen: ${LISTE:-keine App} (zurück mit: cmd deviceidle whitelist +<paket>)"
+LISTE0=$(exempt_list) || { echo "FAIL Ausgangslage: Android nennt die Liste der Ausnahmen nicht"; rm -rf "$D"; exit 1; }
+[ -z "$LISTE0" ] || LISTE0=$(echo "$LISTE0" | tr '\n' ' '); LISTE=$LISTE0
+echo "  ausgenommen: ${LISTE:-keine App} (zurück mit: cmd deviceidle whitelist +<paket>)"
 STICKY=$(settings get global low_power_sticky)
 case "$VORHER" in "0 "*" off "[012]" 0") ;; *) echo "FAIL Ausgangslage: Energiesparmodus oder Extrem-Modus ist schon an, oder Apps sind pausiert"; rm -rf "$D"; exit 1 ;; esac
-trap '' HUP PIPE; trap schluss EXIT; trap 'exit 1' TERM INT     # bricht die Verbindung ab, läuft er zu Ende und räumt auf
+# Bricht die Verbindung ab, läuft er zu Ende und räumt auf. Wird er abgebrochen, räumt er auch auf, gilt aber nicht als bestanden.
+trap '' HUP PIPE; trap schluss EXIT; trap 'bad "abgebrochen"; exit 1' TERM INT
 # Ein gemerkter Energiesparmodus käme mit dem Abstecken von selbst zurück und verfälschte jeden Vergleich
 sticky_clear 1
 cmd battery unplug                                              # am Kabel lehnt Android den Energiesparmodus ab
@@ -118,7 +128,8 @@ bis 15 grep -q 'extreme_app_missing' "$C" && ok || bad "1: Hinweis fehlt"; norma
 kill $BG; wait $BG 2>/dev/null; unset FL_PREFS; . "$D/saver_lib.sh"; start
 # 2) von Hand ein: hält über mehrere Runden (alle fünf fragt die Anzeige bei Googles App nach), dann von Hand aus
 an "2 von Hand"; noch 7; voll "2 nach sieben Runden"; X0=$(such_x); aus "2 von Hand"
-if [ -n "$X0" ] && cmd deviceidle whitelist "+$X0" | grep -q '^Added'; then X=$X0; LISTE="$LISTE$X "; echo "  ab hier zusätzlich ausgenommen: $X"
+X=$X0                                                           # schon vorher: Bricht der Test genau hier ab, nimmt schluss sie wieder weg
+if [ -n "$X" ] && cmd deviceidle whitelist "+$X" | grep -q '^Added'; then LISTE="$LISTE$X "; echo "  ab hier zusätzlich ausgenommen: $X"
 else bad "2: keine App für die Prüfung der Ausnahmen gefunden"; fi
 # 2b) Android nimmt die pausierte App wieder aus (bei Uhren-Apps geschieht das bei jeder Verbindung) -> nach zwei Runden wieder weg
 an "2b neu ausgenommen"; [ -z "$X" ] || cmd deviceidle whitelist "+$X" > /dev/null; noch 2

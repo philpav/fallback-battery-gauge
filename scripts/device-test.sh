@@ -14,9 +14,16 @@ R=$(mktemp -d)
 trap 'rm -rf "$R"' EXIT
 run() { printf '%s\n' "$1" | adb shell su; }
 # Ends what an interrupted run has left behind and deletes its folder. real_test.sh must finish by itself: it brings paused
-# apps back.
+# apps back. If it could not, for example because the phone restarted, its note saver.state is the only record of what is
+# still open. That is undone here first, and the folder stays until it is.
 clean() {
   if [ -n "$(run 'pgrep -f real_test.sh')" ]; then echo "real_test.sh is still running on the phone: try again in a few minutes"; exit 1; fi
+  left=$(run "for d in $T/realtest.*; do [ -f \$d/saver.state ] || continue
+    ( SAVER_STATE=\$d/saver.state; . \$d/akku_lib.sh; . \$d/saver_lib.sh; i=0
+      until saver_reset || [ \$i -ge 8 ]; do i=\$((i+1)); sleep 1; done
+      if saver_dirty; then echo \"\$d/saver.state: \$(tr '\\n' ' ' < \$SAVER_STATE)\"; fi )
+  done < /dev/null") || true
+  if [ -n "$left" ]; then echo "FAIL: a former run is not undone yet, try again. Still noted on the phone: $left"; exit 1; fi
   run "for p in \$(pgrep -f $T/); do kill -9 \$p 2>/dev/null; done; rm -rf $T"
 }
 clean
@@ -34,7 +41,8 @@ fi
 if [ "${1:-}" = --app ]; then suite "akkuanzeige_test.sh app"; suite app_test.sh; fi
 fail=0
 for f in "$R"/*; do
-  echo "== ${f##*/}"; grep -v '^PASS' "$f" | head -40 || true; grep '^PASS' "$f" || true
+  echo "== ${f##*/}"; grep FAIL "$f" || true      # all of them: they may name what has to be undone by hand
+  grep -vE '^PASS|FAIL' "$f" | head -40 || true; grep '^PASS' "$f" || true
   if grep -q FAIL "$f" || ! grep -q '^PASS' "$f"; then fail=1; fi
 done
 clean
