@@ -41,6 +41,27 @@ class StringsTest {
         }
     }
 
+    /** v10: the settings and the notification used different names for the same mode, and nobody knew what the switch does. */
+    @Test fun oneNamePerMode() {
+        for (l in languages) for (mode in listOf("saver", "extreme")) {
+            val name = strings(l).getValue("stage_$mode")
+            for (key in listOf("settings_$mode", "settings_${mode}_at")) {
+                val label = strings(l).getValue(key)
+                assertTrue("$key in $l does not say $name: $label", label.contains(name, ignoreCase = true))
+            }
+        }
+    }
+
+    @Test fun theSettingsExplainBothModes() {
+        val layout = File("src/main/res/layout/activity_settings.xml").readText()
+        for (mode in listOf("saver", "extreme")) assertTrue("no explanation for $mode", "@string/settings_${mode}_info" in layout)
+        // Extreme mode includes the other one, whatever its switch says.
+        for (l in languages) {
+            val s = strings(l)
+            assertTrue(l, s.getValue("settings_extreme_info").contains(s.getValue("stage_saver"), ignoreCase = true))
+        }
+    }
+
     @Test fun appNames() {
         assertEquals("Fallback Battery Gauge", strings("values").getValue("app_name"))
         assertEquals("Akkuanzeige", strings("values-de").getValue("app_name"))

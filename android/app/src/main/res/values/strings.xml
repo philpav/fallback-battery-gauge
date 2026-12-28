@@ -11,7 +11,7 @@
     <string name="verdict_soon">charge soon</string>
     <string name="verdict_now">charge now</string>
     <string name="status_text">%1$s · %2$s · %3$s</string>
-    <string name="stage_saver">saving power</string>
+    <string name="stage_saver">battery saver</string>
     <string name="stage_extreme">extreme mode</string>
     <string name="cable_none">not plugged in</string>
     <string name="cable_charging">charging</string>
@@ -42,12 +42,13 @@
     <string name="settings_shutdown">Shut down when empty</string>
     <string name="settings_shutdown_at">Shut down at</string>
     <string name="settings_old_module">Power saving needs module version 9 or newer. Please update the module.</string>
-    <string name="settings_saver">Save power automatically</string>
-    <string name="settings_saver_at">Start saving at</string>
+    <string name="settings_saver">Battery Saver automatically</string>
+    <string name="settings_saver_at">Start Battery Saver at</string>
+    <string name="settings_saver_info">At this level, the module turns on Android’s Battery Saver, slows down the processor and turns the screen off after 30 seconds at most. Apps are not paused. It ends by itself when charging or 10 points above this level.</string>
     <string name="settings_extreme">Extreme mode automatically</string>
     <string name="settings_extreme_at">Start extreme mode at</string>
     <string name="settings_extreme_now">Extreme mode now</string>
-    <string name="settings_extreme_info">Pauses all apps except the essential ones. Paused apps send no notifications and do not wake you. Their exemptions from battery optimization are suspended meanwhile, too.</string>
+    <string name="settings_extreme_info">Includes Battery Saver, even if its switch above is off, and also pauses all apps except the essential ones. Paused apps send no notifications and do not wake you. Their exemptions from battery optimization are suspended meanwhile, too.</string>
     <string name="settings_extreme_apps">Choose essential apps</string>
     <string name="settings_extreme_app_missing">Please add “Fallback Battery Gauge” to the essential apps. Otherwise it would be paused, too.</string>
     <string name="settings_extreme_unsupported">Extreme mode: not available on this device.</string>

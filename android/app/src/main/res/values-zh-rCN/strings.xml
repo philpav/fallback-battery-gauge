@@ -11,7 +11,7 @@
     <string name="verdict_soon">请尽快充电</string>
     <string name="verdict_now">立即充电</string>
     <string name="status_text">%1$s · %2$s · %3$s</string>
-    <string name="stage_saver">省电中</string>
+    <string name="stage_saver">省电模式</string>
     <string name="stage_extreme">超级省电模式</string>
     <string name="cable_none">未连接充电器</string>
     <string name="cable_charging">正在充电</string>
@@ -42,12 +42,13 @@
     <string name="settings_shutdown">电量耗尽时关机</string>
     <string name="settings_shutdown_at">关机电压</string>
     <string name="settings_old_module">省电功能需要 9 或更高版本的模块。请更新模块。</string>
-    <string name="settings_saver">自动省电</string>
-    <string name="settings_saver_at">开始省电于</string>
+    <string name="settings_saver">自动开启省电模式</string>
+    <string name="settings_saver_at">开启省电模式于</string>
+    <string name="settings_saver_info">电量降到此值时，模块会开启 Android 的省电模式、降低处理器频率，并让屏幕最多 30 秒后关闭。不会暂停应用。充电时或电量高出 10 个百分点后会自动结束。</string>
     <string name="settings_extreme">自动开启超级省电模式</string>
     <string name="settings_extreme_at">开启超级省电模式于</string>
     <string name="settings_extreme_now">立即开启超级省电模式</string>
-    <string name="settings_extreme_info">暂停必需应用以外的所有应用。已暂停的应用不会发送通知，也不会响闹钟。它们的电池优化豁免也会暂时失效。</string>
+    <string name="settings_extreme_info">包含省电模式（即使上方的开关已关闭），并暂停必需应用以外的所有应用。已暂停的应用不会发送通知，也不会响闹钟。它们的电池优化豁免也会暂时失效。</string>
     <string name="settings_extreme_apps">选择必需应用</string>
     <string name="settings_extreme_app_missing">请将“电量估算”添加到必需应用，否则它也会被暂停。</string>
     <string name="settings_extreme_unsupported">超级省电模式：此设备不支持。</string>

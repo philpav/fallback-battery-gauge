@@ -10,7 +10,7 @@
     <string name="verdict_soon">bald laden</string>
     <string name="verdict_now">jetzt laden</string>
     <string name="status_text">%1$s · %2$s · %3$s</string>
-    <string name="stage_saver">Sparmodus</string>
+    <string name="stage_saver">Energiesparmodus</string>
     <string name="stage_extreme">Extrem-Modus</string>
     <string name="cable_none">kein Kabel</string>
     <string name="cable_charging">lädt</string>
@@ -41,12 +41,13 @@
     <string name="settings_shutdown">Bei leerem Akku herunterfahren</string>
     <string name="settings_shutdown_at">Herunterfahren bei</string>
     <string name="settings_old_module">Zum Sparen braucht es das Modul ab Version 9. Bitte das Modul aktualisieren.</string>
-    <string name="settings_saver">Automatisch sparen</string>
-    <string name="settings_saver_at">Sparen ab</string>
+    <string name="settings_saver">Energiesparmodus automatisch</string>
+    <string name="settings_saver_at">Energiesparmodus ab</string>
+    <string name="settings_saver_info">Ab diesem Stand schaltet das Modul Androids Energiesparmodus ein, bremst den Prozessor und schaltet den Bildschirm nach höchstens 30 Sekunden aus. Apps werden nicht pausiert. Beim Laden oder 10 Punkte darüber endet das von selbst.</string>
     <string name="settings_extreme">Extrem-Modus automatisch</string>
     <string name="settings_extreme_at">Extrem-Modus ab</string>
     <string name="settings_extreme_now">Extrem-Modus jetzt</string>
-    <string name="settings_extreme_info">Pausiert alle Apps außer den wichtigen. Pausierte Apps melden sich nicht und wecken dich nicht. Auch ihre Ausnahmen von der Akku-Optimierung ruhen so lange.</string>
+    <string name="settings_extreme_info">Enthält den Energiesparmodus, auch wenn der Schalter oben aus ist, und pausiert zusätzlich alle Apps außer den wichtigen. Pausierte Apps melden sich nicht und wecken dich nicht. Auch ihre Ausnahmen von der Akku-Optimierung ruhen so lange.</string>
     <string name="settings_extreme_apps">Wichtige Apps auswählen</string>
     <string name="settings_extreme_app_missing">Bitte „Akkuanzeige“ zu den wichtigen Apps hinzufügen. Sonst würde auch sie pausiert.</string>
     <string name="settings_extreme_unsupported">Extrem-Modus: Auf diesem Gerät nicht vorhanden.</string>

@@ -101,6 +101,12 @@
             android:layout_height="wrap_content"
             android:minHeight="48dp" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="@string/settings_saver_info" />
+
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"

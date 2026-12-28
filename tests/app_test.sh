@@ -98,12 +98,12 @@ st 35 3790 none
 
 # x1) v9: die geltende Sparstufe steht am Ende der zweiten Zeile; ohne Stufe steht dort nichts
 clear; stx 15 3713 none on ok
-seen "· saving power" && ok || bad "x1: Stufe 1 fehlt in der Benachrichtigung"
+seen "· battery saver" && ok || bad "x1: Stufe 1 fehlt in der Benachrichtigung"
 [ "$(cat $F/saver.state 2>/dev/null)" = "ON OK" ] && ok || bad "x1: saver.state [$(cat $F/saver.state 2>/dev/null)]"
 stx 10 3693 none extreme ok
 seen "· extreme mode" && ok || bad "x1: Stufe 2 fehlt in der Benachrichtigung"
 stx 35 3790 none off ok
-rec | grep -qE "saving power|extreme mode" && bad "x1: Stufe steht noch da" || ok
+rec | grep -qE "battery saver|extreme mode" && bad "x1: Stufe steht noch da" || ok
 # x2) leer trotz Kabel, und die eigene App fehlt auf der Liste der wichtigen Apps
 wn empty_weak 0 3397
 seen "Battery empty despite the cable: shutting down in 1 minute" && ok || bad "x2: Text empty_weak"
@@ -148,12 +148,14 @@ UI=/data/local/tmp/akku_ui.xml; rm -f $UI; uiautomator dump $UI >/dev/null 2>&1
 grep -q "Not available on this device: the kernel has no charging switch." $UI 2>/dev/null && ok || bad "h6: Hinweis fehlt in den Einstellungen"
 dump() { rm -f $UI; uiautomator dump $UI >/dev/null 2>&1; }
 down() { input swipe 500 1800 500 500 200; sleep 1; dump; }                          # zum Ende des Bildschirms blättern
-down; grep -q "Save power automatically" $UI 2>/dev/null && ok || bad "x5: Einstellung zum Sparen fehlt"
+down; grep -q "Battery Saver automatically" $UI 2>/dev/null && ok || bad "x5: Einstellung zum Sparen fehlt"
+grep -q "Apps are not paused." $UI 2>/dev/null && ok || bad "x5: Erklärung zum Energiesparmodus fehlt"
 grep -q "Extreme mode: not available on this device." $UI 2>/dev/null && ok || bad "x5: Hinweis bei fehlendem Extrem-Modus"
 grep -q "Extreme mode now" $UI 2>/dev/null && bad "x5: Schalter trotz fehlendem Extrem-Modus" || ok
 # Der Bildschirm folgt dem nächsten Status von selbst: jetzt geht es, die eigene App fehlt aber auf der Liste
 stx 35 3790 none off app_missing; down
 grep -q "Extreme mode now" $UI 2>/dev/null && ok || bad "x5: Schalter erscheint nicht"
+grep -q "Includes Battery Saver, even if its switch above is off" $UI 2>/dev/null && ok || bad "x5: Erklärung zum Extrem-Modus fehlt"
 grep -q "to the essential apps. Otherwise it would be paused, too." $UI 2>/dev/null && ok || bad "x5: Hinweis app_missing fehlt"
 stx 35 3790 none off ok; down
 grep -q "to the essential apps. Otherwise" $UI 2>/dev/null && bad "x5: Hinweis app_missing bleibt stehen" || ok
@@ -167,7 +169,7 @@ am start -a $A -p $P >/dev/null 2>&1; sleep 2
 dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|ResumedActivity" | grep -q "$Z" && ok || bad "x6: nach langem Tippen steht nicht $Z im Vordergrund"
 input keyevent KEYCODE_BACK
 # nur das System darf sie öffnen
-su 2000 -c "am start -a $A -n $P/.EssentialAppsActivity" 2>&1 | grep -qi 'permission denial\|SecurityException' && ok || bad "x6: auch andere dürfen die Seite öffnen"
+su 2000 -c "am start -a $A -n $P/.EssentialAppsActivity" 2>&1 | grep -qiE 'permission denial|SecurityException' && ok || bad "x6: auch andere dürfen die Seite öffnen"
 clear
 
 lang "$PREV"

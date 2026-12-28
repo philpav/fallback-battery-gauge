@@ -16,6 +16,10 @@ versions are the module's `versionCode`.
   Until now it led to Android's app info.
 
 ### Changed
+- „Save power automatically“ is now called „Battery Saver automatically“, and
+  the settings explain what it does. They also say that extreme mode includes
+  it, even if its switch is off; that has always been the case. The
+  notification uses the same name.
 - `stop.sh` can take up to 8 seconds longer: Android saves a returned exemption
   only 5 seconds later, and the script waits for that.
 

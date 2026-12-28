@@ -87,7 +87,7 @@ Tap the app icon to open the settings:
 |---|---|---|
 | Charge limit | off | stop charging at ≈80 % (4.18 V), ≈85 % (4.24 V), ≈90 % (4.30 V) or ≈95 % (4.385 V) |
 | Shut down when empty | on | at 3.30, 3.35, 3.40, 3.45 or 3.50 V |
-| Save power automatically | off | from 5 to 50 % in steps of 5 (preset 20 %) |
+| Battery Saver automatically | off | from 5 to 50 % in steps of 5 (preset 20 %) |
 | Extreme mode automatically | off | from 5 to 50 % in steps of 5 (preset 10 %) |
 | Extreme mode now | off | on or off at any time, also as a quick settings tile |
 | Choose essential apps | – | opens Google's list of the apps that extreme mode leaves running |
@@ -163,8 +163,8 @@ level.
 
 | Stage | When | What it does |
 |---|---|---|
-| Saving power | shown level at or below „Start saving at“ | Android's battery saver on; CPU clock at most 1.56/1.65/1.71 GHz (the ROM's own power saving values for the Snapdragon 8 Gen 2); screen timeout at most 30 seconds |
-| Extreme mode | shown level at or below „Start extreme mode at“, or turned on by hand | the same, plus Google's Extreme Battery Saver: pauses all apps except your essential ones |
+| Battery Saver | shown level at or below „Start Battery Saver at“ | Android's battery saver on; CPU clock at most 1.56/1.65/1.71 GHz (the ROM's own power saving values for the Snapdragon 8 Gen 2); screen timeout at most 30 seconds |
+| Extreme mode | shown level at or below „Start extreme mode at“, or turned on by hand | the same, even if „Battery Saver automatically“ is off, plus Google's Extreme Battery Saver: pauses all apps except your essential ones |
 
 The stage in effect is shown at the end of the notification's second line.
 
@@ -178,12 +178,12 @@ connected; the module's own limits still work there.
 
 **By hand.** The tile „Extreme mode“ and the switch „Extreme mode now“ work at
 any level, and the module reacts within seconds. Turning it on needs an
-unplugged phone, turning it off always works. After turning it off by hand the
-automatic stays off until the next charge. The same goes for Android's own
-battery saver switch: if you turn it off, the module ends the stage and waits
-for the next charge. If you change the screen timeout meanwhile, your value
-stays. A long press on the tile opens the list of essential apps (since
-version 10).
+unplugged phone, turning it off always works. After you turn it off by hand,
+extreme mode does not come back by itself until the next charge; Battery Saver
+still can. If you turn off Android's own battery saver switch, the module ends
+both and waits for the next charge. If you change the screen timeout meanwhile,
+your value stays. A long press on the tile opens the list of essential apps
+(since version 10).
 
 **Essential apps.** Paused apps show no notifications and do not ring.
 Google's own phone, messages, clock and camera apps, the Play Store and the
@@ -731,14 +731,16 @@ Ein Tipp auf das App-Symbol öffnet die Einstellungen:
   Ladegrenze auf dem Stock-ROM nicht.
 - **Herunterfahren:** Standard an. Einstellbar von 3,30 bis 3,50 V,
   abschaltbar nach einer Rückfrage.
-- **Automatisch sparen** (seit Version 9): Standard aus. Ab dem gewählten
+- **Energiesparmodus automatisch** (seit Version 9, dort noch „Automatisch
+  sparen“): Standard aus. Ab dem gewählten
   Stand schaltet das Modul Androids Energiesparmodus ein, begrenzt den
   Prozessortakt und verkürzt die Abschaltzeit des Bildschirms auf höchstens
   30 Sekunden. 10 Punkte darüber oder sobald es richtig lädt, ist alles
   wieder wie vorher.
 - **Extrem-Modus** (seit Version 9): Googles Extrem-Energiesparmodus, ab einem
   zweiten Stand oder jederzeit von Hand, auch als Kachel in den
-  Schnelleinstellungen. Er pausiert alle Apps außer den wichtigen. Ist eine
+  Schnelleinstellungen. Er enthält den Energiesparmodus, auch wenn
+  dessen Schalter aus ist, und pausiert alle Apps außer den wichtigen. Ist eine
   pausierte App von der Akku-Optimierung ausgenommen, ruht diese Ausnahme so
   lange (seit Version 10). Pausierte Apps melden sich nicht und wecken dich
   nicht. „Akkuanzeige“ muss auf der Liste der wichtigen Apps stehen. Langes
