@@ -40,5 +40,20 @@ for x in $W; do c=$(cat "/proc/$x/cmdline" 2>/dev/null | tr '\0' ' '); case "$c"
 # h2) die Anzeige steht schon (abgestürzt), in der Zustandsdatei ist noch eine Stufe offen -> stop.sh räumt auf
 brakes_on 0; ex_on; [ "$(zustand)" = "$STUFE2" ] && ok || bad "h2: Vorbedingung [$(zustand)]"
 sh "$DIR/stop.sh" >/dev/null 2>&1; [ "$(zustand)" = "$NORMAL" ] && ok || bad "h2: nicht zurückgenommen [$(zustand)]"
+# h3) Stufe 2 läuft, und eine pausierte App ist ohne ihre Ausnahme von der Akku-Optimierung (v10). Android speichert die Rückgabe erst
+#     etwas später -> stop.sh wartet darauf: Danach darf das Handy neu starten oder das Modul verschwinden
+fake_exempt com.foo; sh "$DIR/start.sh" >/dev/null 2>&1
+warte() { i=0; while [ $i -lt "$1" ] && [ "$(zustand) $(cat "$FA/idle")" != "$2" ]; do sleep 0.2; i=$((i+1)); done; }
+warte 50 "$STUFE2 "; [ "$(zustand) $(cat "$FA/idle")" = "$STUFE2 " ] && ok || bad "h3: Vorbedingung [$(zustand)] [$(cat "$FA/idle")]"
+echo nie > "$FA/idle_spaet"; sh "$DIR/stop.sh" > "$DIR/h3.out" 2>&1 & S=$!
+warte 75 "$NORMAL com.foo"; [ "$(zustand) $(cat "$FA/idle")" = "$NORMAL com.foo" ] && ok || bad "h3: nicht zurückgenommen [$(zustand)] [$(cat "$FA/idle")]"
+i=0; while [ $i -lt 50 ] && ! grep -q stopped "$DIR/h3.out"; do sleep 0.2; i=$((i+1)); done; sleep 3
+kill -0 $S 2>/dev/null && saver_dirty && ok || bad "h3: beendet, bevor die Ausnahme gespeichert war"
+fake_idle_save; T0=$(date +%s); wait $S; [ $(( $(date +%s) - T0 )) -le 4 ] && ! saver_dirty && ok || bad "h3: nach dem Speichern [$(cat "$SAVER_STATE" 2>/dev/null)]"
+grep -q 'could not be undone' "$DIR/h3.out" && bad "h3: Fehler gemeldet [$(cat "$DIR/h3.out")]" || ok
+# h3b) sie wird gar nicht gespeichert -> stop.sh gibt nach höchstens zwölf Sekunden auf; die Notiz bleibt für den nächsten Start
+brakes_on 0; ex_on; fake_idle_save; T0=$(date +%s); O=$(sh "$DIR/stop.sh" 2>&1)
+[ $(( $(date +%s) - T0 )) -le 12 ] && [ "$(st_get exempt)" = com.foo ] && ok || bad "h3b: $(( $(date +%s) - T0 )) s, gemerkt [$(st_get exempt)]"
+case "$O" in *"could not be undone"*) bad "h3b: Fehler gemeldet [$O]" ;; *) ok ;; esac
 beende "$DIR/"; rm -rf "$DIR"
 if [ $fail -eq 0 ]; then echo "PASS $pass"; else echo "FAILED $fail, PASS $pass"; exit 1; fi

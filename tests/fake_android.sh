@@ -181,6 +181,7 @@ fake_reset() {    # Ausgangslage: Energiesparmodus aus, Abschaltzeit 60 s, eigen
   fake_wichtig; : > "$FA/apps"; : > "$FA/idle"; "$FA/bin/idle_save"
 }
 
+# shellcheck disable=SC2120  # mit Paketen rufen es die Tests auf
 fake_wichtig() {  # <paket ...> – Googles Liste der wichtigen Apps: die eigene und diese
   local p
   { printf '<map><boolean name="io.github.philpav.fallbackbatterygauge" value="true" />'

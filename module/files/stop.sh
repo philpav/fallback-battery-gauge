@@ -18,7 +18,11 @@ rm -f "$DIR/pid"
 # Ladegrenze: das Laden nie angehalten zurücklassen (auch beim Deinstallieren, uninstall.sh ruft stop.sh)
 Q="${AKKU_SYSROOT:-/sys}/class/qcom-battery"
 limit_reset "$(limit_backend "$Q")" "$Q"
-# Sparstufe: Apps nie pausiert, Prozessor und Abschaltzeit nie verstellt zurücklassen (v9)
-saver_reset || echo "power saving could not be undone yet"
+# Sparstufe: Apps nie pausiert, Prozessor und Abschaltzeit nie verstellt zurücklassen (v9). Android speichert zurückgegebene Ausnahmen
+# von der Akku-Optimierung erst fünf Sekunden später (v10): bis zu 8 s darauf warten, danach kann schon das Handy neu starten.
+# Was dann noch offen ist, erledigt der Wächter oder der nächste Start.
+i=0; T0=$(date +%s)
+while saver_reset; rc=$?; [ $rc != 0 ] && [ $i -lt 8 ] && [ $(( $(date +%s) - T0 )) -lt 8 ]; do i=$((i+1)); sleep 1; done
+[ $rc != 1 ] || echo "power saving could not be undone yet"
 # Benachrichtigungen der App entfernen
 app --es kind cancel

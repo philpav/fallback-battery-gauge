@@ -41,8 +41,11 @@ release() {  # <grund> – Laden freigeben und Sparstufe zurücknehmen; was miss
     else note "could not re-enable charging ($1)"; fi
   fi
   if saver_dirty; then
-    if saver_reset; then note "power saving undone ($1)"
-    else note "could not undo power saving yet ($1)"; fi
+    saver_reset
+    case $? in
+      0) note "power saving undone ($1)" ;;
+      1) note "could not undo power saving yet ($1)" ;;
+    esac                                 # 2: Android speichert die Ausnahmen der Apps noch, beim nächsten Durchlauf ist es fertig
   fi
   if limit_open || saver_dirty; then return; fi
   # Alles frei. Ohne Anzeige blieben in der App und auf der Kachel sonst die letzte Zahl und die letzte Stufe stehen.

@@ -100,7 +100,7 @@ if [ $ONCE = 0 ]; then
   trap 'rm -f "$PIDF" "$PIDF.wake"; [ -n "$IPID" ] && kill "$IPID" 2>/dev/null; limit_reset "$BACKEND" "$QB" "$RCUR"; saver_reset' EXIT
   trap 'exit 0' TERM INT HUP
   limit_reset "$BACKEND" "$QB" || echo "charge limit: could not enable charging"
-  saver_reset || echo "saver: could not undo everything yet"
+  saver_reset; [ $? != 1 ] || echo "saver: could not undo everything yet"      # 2: Android speichert die Ausnahmen noch
   [ -f "$LOG" ] || echo "zeit;v_mv;i_ma;iin_ma;online;status;ocv_mv;avg_mv;pct" > "$LOG"
   [ -n "$(pm path "$APP_PKG" 2>/dev/null)" ] || echo "app $APP_PKG missing: no notifications (vibration and shutdown still work)"
 fi
@@ -203,18 +203,22 @@ saver_user() {      # <usb_online> – hat der Nutzer in Stufe 1 oder 2 selbst e
 
 saver_hint() { [ $XNOTED = 1 ] || { XNOTED=1; XNOTE=1; }; }   # die eigene App fehlt in Googles Liste: einmal darauf hinweisen
 
-saver_extreme() {   # <usb_online> – Stufe 2 ein- oder weiterführen; setzt STAGE. Am Kabel lässt sie sich nicht einschalten.
+saver_extreme() {   # <usb_online> <messrunde 0|1> – Stufe 2 ein- oder weiterführen; setzt STAGE. Am Kabel lässt sie sich nicht einschalten.
   local rc
   if [ $XRUN = 1 ]; then
     XN=$(( XN + 1 ))
-    if [ "$1" = $LASTON ] && [ $(( XN % 5 )) != 0 ]; then STAGE=2; return; fi
-    if [ "$(fl_state)" = on ]; then STAGE=2; return; fi      # nach einem Kabelwechsel und alle 5 Runden nachsehen
+    if [ "$1" = $LASTON ] && [ $(( XN % 5 )) != 0 ]; then
+      STAGE=2; [ "$2" = 0 ] || exempt_sync                   # Hat Android eine Ausnahme inzwischen neu gesetzt?
+      return
+    fi
+    # Nach einem Kabelwechsel und alle 5 Runden nachsehen, dann auch bei allen Ausnahmen
+    if [ "$(fl_state)" = on ]; then STAGE=2; exempt_sync alle; return; fi
     # Gerade eben ausgeschaltet oder in Googles App umgestellt? Das nicht überschreiben, saver_user sieht es in der nächsten Runde
     if lp_gone; then STAGE=2; return; fi
     case "$XSEEN$(fl_mode)" in 10|12) STAGE=2; return ;; esac
     XRUN=0
   fi
-  [ "$1" = 0 ] || return
+  if [ "$1" != 0 ]; then exempt_back; return; fi             # Googles App hat Extrem am Kabel selbst beendet
   ex_on; rc=$?
   if [ $rc = 1 ] && lp_gone; then return; fi                 # währenddessen ausgeschaltet: kein Fehler, ebenfalls saver_user
   case $rc in
@@ -259,7 +263,11 @@ saver_step() {      # <messrunde 0|1> – Einstellungen, Wunsch und Stufe anwend
     if [ "$want" = 2 ] && { [ $XST = unsupported ] || [ $XBLK != 0 ]; }; then MAN=0; want=$L1; fi
     [ $BAD -ge 5 ] && want=0           # keine Messwerte mehr: weder Laden noch Schwelle erkennbar
   fi
-  if [ "$want" -lt 2 ]; then XRUN=0; [ -n "$(st_get extreme)" ] && ex_off; fi   # misslingt es, versucht es die nächste Runde wieder
+  if [ "$want" -lt 2 ]; then           # misslingt es, versucht es die nächste Runde wieder
+    XRUN=0
+    if [ -n "$(st_get extreme)" ]; then ex_off
+    elif [ "$want" = 1 ]; then exempt_back; fi               # in Stufe 0 gehört das zu saver_reset
+  fi
   if [ "$want" -ge 1 ]; then
     [ $STAGE = 0 ] && echo "saver: stage $want at ${SPCT:-?} %"
     brakes_on $on $LPSEEN
@@ -267,9 +275,13 @@ saver_step() {      # <messrunde 0|1> – Einstellungen, Wunsch und Stufe anwend
     # Der Wächter läuft, bevor Googles App an der Reihe ist: Sie kann hängen, und dann darf auch ein Absturz nichts offen lassen
     if saver_dirty && ! guard_running "$PIDF.guard"; then start_guard; fi
     if [ $on = 1 ]; then LPSEEN=0; elif [ $LPSEEN = 0 ] && [ "$(lp_get)" = 1 ]; then LPSEEN=1; fi
-    [ "$want" = 2 ] && saver_extreme $on
+    [ "$want" = 2 ] && saver_extreme $on "$1"
   elif [ $STAGE != 0 ] || saver_dirty; then
-    if saver_reset; then rm -f "$SAVER_CLEAN"; echo "saver: back to normal at ${SPCT:-?} %"; else echo "saver: could not undo everything yet"; fi
+    saver_reset
+    case $? in
+      0) rm -f "$SAVER_CLEAN"; echo "saver: back to normal at ${SPCT:-?} %" ;;
+      1) echo "saver: could not undo everything yet" ;;
+    esac                               # 2: Android speichert die Ausnahmen noch, die nächste Runde sieht nach
     STAGE=0; LPSEEN=0
   fi
   # Gemeldet wird, was gilt: Extrem auch dann, wenn das Beenden noch nicht bestätigt ist oder Googles App auf "immer" steht

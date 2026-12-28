@@ -133,8 +133,18 @@ g16() {
   rm -f "$FA/fl_dead"; waitend $G
   [ "$(fl)" = off ] && ok || bad "g16: Apps bleiben pausiert"
 }
+# g17) eine pausierte App ist ohne ihre Ausnahme von der Akku-Optimierung (v10), die Anzeige ist tot. Android speichert die Rückgabe
+#      erst nach zwei Sekunden -> der Wächter bleibt so lange und meldet das Ende genau einmal
+g17() {
+  echo 1 > "$N"; fake_exempt com.foo; saver; echo 2 > "$FA/idle_spaet"
+  [ -s "$FA/idle" ] && bad "g17: Vorbedingung, noch ausgenommen" || ok
+  run; G=$!; waitend $G; kill -0 $G 2>/dev/null && bad "g17: Wächter läuft weiter" || ok
+  [ "$(cat "$FA/idle")" = com.foo ] && grep -q '"com.foo"' "$IDLE_FILE" && ok || bad "g17: beendet, bevor die Ausnahme gespeichert war [$(cat "$FA/idle")]"
+  saver_dirty && bad "g17: noch gemerkt [$(cat "$SAVER_STATE")]" || ok
+  [ "$(grep -c 'power saving undone' "$T/guard.log")" = 1 ] && ! grep -q 'could not undo' "$T/guard.log" && ok || bad "g17: Notizen [$(cat "$T/guard.log")]"
+}
 
-TESTS="g1 g2 g3 g5 g6 g7 g8 g9 g10 g11 g12 g13 g14 g15 g16"
+TESTS="g1 g2 g3 g5 g6 g7 g8 g9 g10 g11 g12 g13 g14 g15 g16 g17"
 for g in $TESTS; do
   (
     T="$B/$g"; Q="$T/qb"; N="$Q/charging_enabled"; DP="$T/display.pid"; D=""

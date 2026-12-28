@@ -6,7 +6,7 @@
 # Benachrichtigung. Ohne Angabe laufen alle Gruppen außer "app".
 SRC="$(cd "${AKKU_DIR:-/data/local/tmp/akkuanzeige}" && pwd)"
 LIVE=/data/local/tmp/akkuanzeige
-ALL="lesen android leer melden grenze waechter stock schalter ohne strom1 strom2 strom3 strom4 sparen weck hand laden ausnahme ende haengt uhr ordner aussen warnung start mitten1 mitten2 mitten3"
+ALL="lesen android leer melden grenze waechter stock schalter ohne strom1 strom2 strom3 strom4 sparen weck hand laden ausnahme ende haengt uhr ordner aussen warnung start mitten1 mitten2 mitten3 akku1 akku2 akku3 akku4"
 
 if [ "${1:-}" != --gruppe ]; then
   [ $# = 0 ] && set -- $ALL
@@ -547,6 +547,59 @@ t_start() {
   kill -9 $BG; BG=""; rm -f "$FA/fl_hang"; bis 15 ist "$NORMAL" && ok || bad "v20: nicht aufgeräumt [$(zustand)]"; halt; unset GUARD_INTERVAL
 }
 
+# Ausnahmen von der Akku-Optimierung (v10): U und S sind ausgenommen, S wird später eine wichtige App
+U=com.foo; S=com.foo.bar
+liste() { LC_ALL=C sort "$FA/idle" | tr '\n' ' ' | sed 's/ $//'; }
+ausgenommen() { [ "$(liste)" = "$1" ]; }                                             # <pakete> – genau diese
+gemerkt() { sed -n 's/^exempt=//p' "$DIR/saver.state" 2>/dev/null; }
+vergessen() { [ -z "$(gemerkt)" ]; }
+stand() { [ "$(liste)|$(gemerkt)" = "$1" ]; }                                        # <ausgenommen>|<gemerkt>
+stufe2() { conf "${1:-}"; bg 1; bis 10 messungen 1; [ -n "${1:-}" ] || wunsch 1; bis 10 ist "$STUFE2"; bis 3 ausgenommen ""; }   # [einstellungen]
+t_akku1() {
+  # v30) Extrem von Hand -> die pausierte App ist nicht mehr ausgenommen, auch wenn Android sie neu aufnimmt (Uhren-Apps bei jeder
+  #      Verbindung). Von Hand aus -> alles wie vorher
+  mkfake 4000000 4200000; fake_exempt $U; stufe2 && ok || bad "v30: noch ausgenommen [$(liste)] [$(zustand)]"
+  noch 1; fake_exempt $U; noch 2; bis 2 ausgenommen "" && ok || bad "v30: neu aufgenommen und nicht wieder weggenommen [$(liste)]"
+  ist "$STUFE2" && ok || bad "v30: Extrem läuft nicht weiter [$(zustand)]"
+  wunsch 0; bis 5 ist "$NORMAL"; ausgenommen "$U" && ok || bad "v30: Ausnahme nicht zurückgegeben [$(liste)]"
+  bis 5 vergessen && ok || bad "v30: noch gemerkt [$(gemerkt)]"; halt
+  # v30b) S kommt während Stufe 2 in Googles Liste der wichtigen Apps -> nach höchstens fünf Runden wieder ausgenommen, U nicht
+  mkfake 4000000 4200000; fake_exempt $U $S; stufe2; fake_wichtig $S; noch 5
+  bis 3 stand "$S|$U" && ok || bad "v30b: [$(liste)] gemerkt [$(gemerkt)]"; halt
+}
+t_akku2() {
+  # v30c) Extrem endet, Stufe 1 gilt weiter, und Android nimmt die Rückgabe gerade nicht an -> in einer der nächsten Runden nachgeholt
+  C2='saver_enabled=1\nsaver_pct=20\nextreme_enabled=1\nextreme_pct=10\n'
+  mkfake 3680000 4200000; fake_exempt $U; stufe2 "$C2"; noch 1; : > "$FA/idle_dead"; wunsch 0 "$C2"; bis 10 ist "$STUFE1"; noch 1
+  [ "$(liste)$(gemerkt)" = $U ] && ok || bad "v30c: Vorbedingung [$(liste)] gemerkt [$(gemerkt)]"
+  rm -f "$FA/idle_dead"; noch 1; bis 2 ausgenommen "$U" && ok || bad "v30c: nicht nachgeholt [$(liste)]"
+  bis 3 vergessen && ist "$STUFE1" && ok || bad "v30c: gemerkt [$(gemerkt)] [$(zustand)]"; halt
+  # v30e) am Kabel ohne Strom beendet Googles App Extrem selbst -> die Ausnahmen kommen zurück; nach dem Abstecken gilt Stufe 2 wieder
+  mkfake 3680000 4200000; fake_exempt $U; stufe2 'extreme_enabled=1\nextreme_pct=10\n'; kabel -17000 400000; noch 1; rm -f "$FA/fl_on"; noch 5
+  bis 2 ausgenommen "$U" && ok || bad "v30e: am Kabel nicht zurückgegeben [$(liste)] [$(zustand)]"
+  abstecken; bis 10 ist "$STUFE2"; bis 3 ausgenommen "" && ok || bad "v30e: nach dem Abstecken noch ausgenommen [$(liste)] [$(zustand)]"; halt
+}
+t_akku3() {
+  # v30d) Android speichert die zurückgegebene Ausnahme erst später -> die Kachel wartet nicht darauf, gemerkt bleibt sie aber so lange
+  mkfake 4000000 4200000; fake_exempt $U; stufe2; noch 1; echo nie > "$FA/idle_spaet"; wunsch 0
+  bis 8 meldet "off ok" && ok || bad "v30d: Status [$(letzter)]"; noch 2
+  stand "$U|$U" && ok || bad "v30d: vor dem Speichern vergessen [$(liste)] gemerkt [$(gemerkt)]"
+  sagt 'back to normal' || sagt 'could not undo' && bad "v30d: vor dem Speichern gemeldet [$(cat "$OUT")]" || ok
+  fake_idle_save; noch 1; bis 3 vergessen && ok || bad "v30d: noch gemerkt [$(gemerkt)]"; noch 1
+  [ "$(cnt 'back to normal' "$OUT")" = 1 ] && ! sagt 'could not undo' && ok || bad "v30d: Meldungen [$(cat "$OUT")]"; halt
+  # v30f) vor dem Start ist noch eine Ausnahme offen (Neustart mitten in Stufe 2) -> die Anzeige gibt sie zurück; noch nicht gespeichert ist kein Fehler
+  mkfake 4000000 4200000; fake_exempt $U; : > "$FA/idle"; fake_idle_save; echo "exempt=$U" > "$DIR/saver.state"; echo nie > "$FA/idle_spaet"
+  conf ''; bg 1; bis 10 messungen 2; stand "$U|$U" && ! sagt 'could not undo' && ok || bad "v30f: [$(liste)] gemerkt [$(gemerkt)] [$(cat "$OUT")]"
+  fake_idle_save; noch 1; bis 3 vergessen && ok || bad "v30f: noch gemerkt [$(gemerkt)]"; halt
+}
+t_akku4() {
+  # v30g) das Modul wird in Stufe 2 abgeschaltet, und Android hat die Ausnahme noch nicht gespeichert -> so lange bleibt das Skript für den
+  #       nächsten Start liegen: Startet das Handy vorher neu, gibt es sie noch einmal zurück
+  mkfake 4000000 4200000; fake_exempt $U; stufe2; noch 1; echo nie > "$FA/idle_spaet"; : > "$AKKU_MODDIR/disable"
+  bis 8 ist "$NORMAL"; noch 1; [ -x "$CLEAN" ] && stand "$U|$U" && ok || bad "v30g: [$(ls "$AKKU_SERVICED")] [$(liste)] gemerkt [$(gemerkt)]"
+  fake_idle_save; noch 1; bis 3 fehlt "$CLEAN" && vergessen && ok || bad "v30g: Skript bleibt liegen, gemerkt [$(gemerkt)]"; halt; rm -f "$AKKU_MODDIR/disable"
+}
+
 t_app() {
   # e) Status-Benachrichtigung kommt von der echten App (Zahl in der Statusleiste). Vorher die echte Anzeige stoppen und
   #    aufräumen, dann einen Wert prüfen, den nur dieser Lauf erzeugt (4,31 V · kein Kabel).
@@ -559,7 +612,7 @@ t_app() {
   bis 15 da && ok || bad "e: keine Status-Benachrichtigung der App mit den Werten dieses Laufs"; halt
   am broadcast -f 0x20 -n $AP/.UpdateReceiver -a $AP.UPDATE --es kind cancel >/dev/null 2>&1
   # ohne die Test-Einstellungen neu starten (die exportierten Variablen würden sonst vererbt)
-  [ $WAS = 1 ] && env -u AKKU_DIR -u PIDF -u LOG -u CHARGING_LOG -u AKKU_SETTINGS -u AKKU_MODDIR -u AKKU_SERVICED -u FL_PREFS -u FL_MODES -u SAVER_BUSYBOX -u SAVER_PAUSE \
+  [ $WAS = 1 ] && env -u AKKU_DIR -u PIDF -u LOG -u CHARGING_LOG -u AKKU_SETTINGS -u AKKU_MODDIR -u AKKU_SERVICED -u FL_PREFS -u FL_MODES -u IDLE_FILE -u SAVER_BUSYBOX -u SAVER_PAUSE \
     sh $LIVE/start.sh >/dev/null 2>&1
 }
 
