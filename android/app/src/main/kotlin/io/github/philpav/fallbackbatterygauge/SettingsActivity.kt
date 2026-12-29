@@ -23,8 +23,8 @@ import android.provider.Settings as SystemSettings
 class SettingsActivity : Activity() {
     private lateinit var settings: Settings
 
-    // v9: "Extreme mode now" shows what the script reports; the cable state comes from Android itself.
-    private val request = ExtremeRequest(this) { renderSaver() }
+    // The switches for "now" (v9 and v10) show what the script reports; the cable state comes from Android itself.
+    private val request = ModeRequest(this) { renderSaver() }
     private var rendering = false
     private var plugged = false
     private val battery = object : BroadcastReceiver() {
@@ -101,7 +101,8 @@ class SettingsActivity : Activity() {
         }
         extremeAt.onItemSelectedListener = onSelected { i -> save { it.copy(extremePct = SAVER_OPTIONS_PCT[i]) } }
 
-        findViewById<Switch>(R.id.extreme_now).setOnCheckedChangeListener { _, on -> if (!rendering) request.send(on) }
+        findViewById<Switch>(R.id.saver_now).setOnCheckedChangeListener { _, on -> if (!rendering) request.send(Mode.SAVER, on) }
+        findViewById<Switch>(R.id.extreme_now).setOnCheckedChangeListener { _, on -> if (!rendering) request.send(Mode.EXTREME, on) }
         findViewById<Button>(R.id.extreme_apps).setOnClickListener {
             if (!openEssentialApps(this)) Toast.makeText(this, R.string.settings_extreme_unsupported, Toast.LENGTH_LONG).show()
         }
@@ -155,22 +156,28 @@ class SettingsActivity : Activity() {
         show(R.id.extreme_section, !unsupported)
         show(R.id.extreme_app_missing, state?.extreme == ExtremeSupport.APP_MISSING)
 
-        val c = extremeControl(state, plugged, request.answer)
-        val now = findViewById<Switch>(R.id.extreme_now)
+        show(R.id.extreme_now, !unsupported)
+        renderNow(saverControl(state, plugged, request.answerTo(Mode.SAVER)), R.id.saver_now, R.id.saver_now_hint)
+        renderNow(extremeControl(state, plugged, request.answerTo(Mode.EXTREME)), R.id.extreme_now, R.id.extreme_now_hint)
+    }
+
+    private fun renderNow(c: ModeControl, switchId: Int, hintId: Int) {
+        val now = findViewById<Switch>(switchId)
         now.isEnabled = c.enabled
         // While the script is working the switch stays where the user put it, then it shows the real state.
         rendering = true
-        if (c.hint != ExtremeHint.WAITING) now.isChecked = c.on
+        if (c.hint != ModeHint.WAITING) now.isChecked = c.on
         rendering = false
         val hint = when (c.hint) {
-            ExtremeHint.PLUGGED_IN -> R.string.hint_plugged_in
-            ExtremeHint.WAITING -> R.string.hint_waiting
-            ExtremeHint.NO_ANSWER -> R.string.hint_no_answer
+            ModeHint.PLUGGED_IN -> R.string.hint_plugged_in
+            ModeHint.IN_EXTREME -> R.string.hint_in_extreme
+            ModeHint.WAITING -> R.string.hint_waiting
+            ModeHint.NO_ANSWER -> R.string.hint_no_answer
             // these three have their own line on this screen
-            ExtremeHint.OLD_MODULE, ExtremeHint.UNSUPPORTED, ExtremeHint.APP_MISSING, null -> null
+            ModeHint.OLD_MODULE, ModeHint.UNSUPPORTED, ModeHint.APP_MISSING, null -> null
         }
-        show(R.id.extreme_now_hint, hint != null)
-        if (hint != null) findViewById<TextView>(R.id.extreme_now_hint).setText(hint)
+        show(hintId, hint != null)
+        if (hint != null) findViewById<TextView>(hintId).setText(hint)
     }
 
     private fun show(id: Int, visible: Boolean) {

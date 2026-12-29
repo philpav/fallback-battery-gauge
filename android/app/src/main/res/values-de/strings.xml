@@ -41,6 +41,8 @@
     <string name="settings_shutdown">Bei leerem Akku herunterfahren</string>
     <string name="settings_shutdown_at">Herunterfahren bei</string>
     <string name="settings_old_module">Zum Sparen braucht es das Modul ab Version 9. Bitte das Modul aktualisieren.</string>
+    <string name="settings_saver_now">Energiesparmodus jetzt</string>
+    <string name="settings_now_info">Gilt sofort und bei jedem Ladestand, bis du den Modus ausschaltest oder das Handy lädt.</string>
     <string name="settings_saver">Energiesparmodus automatisch</string>
     <string name="settings_saver_at">Energiesparmodus ab</string>
     <string name="settings_saver_info">Ab diesem Stand schaltet das Modul Androids Energiesparmodus ein, bremst den Prozessor und schaltet den Bildschirm nach höchstens 30 Sekunden aus. Apps werden nicht pausiert. Beim Laden oder 10 Punkte darüber endet das von selbst.</string>
@@ -56,6 +58,7 @@
     <string name="hint_unsupported">Nicht vorhanden</string>
     <string name="hint_plugged_in">Geht nur ohne Kabel</string>
     <string name="hint_app_missing">Wichtige Apps prüfen</string>
+    <string name="hint_in_extreme">Im Extrem-Modus enthalten</string>
     <string name="hint_waiting">Moment …</string>
     <string name="hint_no_answer">Modul antwortet nicht</string>
     <string name="settings_language">Sprache ändern</string>

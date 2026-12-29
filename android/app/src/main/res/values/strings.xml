@@ -42,6 +42,8 @@
     <string name="settings_shutdown">Shut down when empty</string>
     <string name="settings_shutdown_at">Shut down at</string>
     <string name="settings_old_module">Power saving needs module version 9 or newer. Please update the module.</string>
+    <string name="settings_saver_now">Battery Saver now</string>
+    <string name="settings_now_info">Takes effect at once and at any level, until you turn it off or the phone charges.</string>
     <string name="settings_saver">Battery Saver automatically</string>
     <string name="settings_saver_at">Start Battery Saver at</string>
     <string name="settings_saver_info">At this level, the module turns on Android’s Battery Saver, slows down the processor and turns the screen off after 30 seconds at most. Apps are not paused. It ends by itself when charging or 10 points above this level.</string>
@@ -57,6 +59,7 @@
     <string name="hint_unsupported">Not available</string>
     <string name="hint_plugged_in">Only without a cable</string>
     <string name="hint_app_missing">Check essential apps</string>
+    <string name="hint_in_extreme">Included in extreme mode</string>
     <string name="hint_waiting">One moment…</string>
     <string name="hint_no_answer">Module not responding</string>
     <string name="settings_language">Change language</string>

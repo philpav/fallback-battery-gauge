@@ -8,19 +8,21 @@ import org.junit.Test
 import java.util.Locale
 
 class SettingsTest {
-    @Test fun defaults() = assertEquals(Settings(false, 4300, true, 3400, false, 20, false, 10, false, 0), Settings())
+    @Test fun defaults() = assertEquals(Settings(false, 4300, true, 3400, false, 20, false, 10, false, 0, false, 0), Settings())
 
     @Test fun roundTrip() {
         val s = Settings(
             chargeLimitEnabled = true, chargeLimitMv = 4240, shutdownEnabled = false, shutdownMv = 3350,
             saverEnabled = true, saverPct = 35, extremeEnabled = true, extremePct = 5, extremeRequest = true, extremeRequestId = 1798236000,
+            saverRequest = true, saverRequestId = 1798236007,
         )
         assertEquals(s, parseSettings(s.toConf()))
     }
 
     @Test fun toConf_format() = assertEquals(
         "charge_limit_enabled=0\ncharge_limit_mv=4300\nshutdown_enabled=1\nshutdown_mv=3400\n" +
-            "saver_enabled=0\nsaver_pct=20\nextreme_enabled=0\nextreme_pct=10\nextreme_request=0\nextreme_request_id=0\n",
+            "saver_enabled=0\nsaver_pct=20\nextreme_enabled=0\nextreme_pct=10\nextreme_request=0\nextreme_request_id=0\n" +
+            "saver_request=0\nsaver_request_id=0\n",
         Settings().toConf(),
     )
 
@@ -54,25 +56,44 @@ class SettingsTest {
         assertEquals(50, parseSettings("extreme_pct=50").extremePct)
     }
 
-    @Test fun extremeRequest_numberIsTheTime() {
-        val s = Settings().withExtremeRequest(true, 1798236000)
-        assertTrue(s.extremeRequest)
-        assertEquals(1798236000L, s.extremeRequestId)
+    @Test fun request_numberIsTheTime() {
+        val e = Settings().withRequest(Mode.EXTREME, true, 1798236000)
+        assertEquals(Settings(extremeRequest = true, extremeRequestId = 1798236000), e)
+        val s = Settings().withRequest(Mode.SAVER, true, 1798236000)
+        assertEquals(Settings(saverRequest = true, saverRequestId = 1798236000), s)
     }
 
     // Two taps within a second, or a clock that was set back: the number must differ from the last one.
-    @Test fun extremeRequest_numberAlwaysGrows() {
-        val s = Settings().withExtremeRequest(true, 1798236000).withExtremeRequest(false, 1798236000)
-        assertFalse(s.extremeRequest)
-        assertEquals(1798236001L, s.extremeRequestId)
-        assertEquals(1798236002L, s.withExtremeRequest(true, 1798230000).extremeRequestId)
+    @Test fun request_numberAlwaysGrows() {
+        val e = Settings().withRequest(Mode.EXTREME, true, 1798236000).withRequest(Mode.EXTREME, false, 1798236000)
+        assertFalse(e.extremeRequest)
+        assertEquals(1798236001L, e.extremeRequestId)
+        assertEquals(1798236002L, e.withRequest(Mode.EXTREME, true, 1798230000).extremeRequestId)
+        val s = Settings().withRequest(Mode.SAVER, true, 1798236000).withRequest(Mode.SAVER, false, 1798236000)
+        assertFalse(s.saverRequest)
+        assertEquals(1798236001L, s.saverRequestId)
+        assertEquals(1798236002L, s.withRequest(Mode.SAVER, true, 1798230000).saverRequestId)
+    }
+
+    // One file holds both requests: asking for one mode must neither repeat nor drop the other request.
+    @Test fun requests_doNotTouchEachOther() {
+        val both = Settings().withRequest(Mode.EXTREME, true, 1798236000).withRequest(Mode.SAVER, true, 1798236005)
+        assertEquals(Settings(extremeRequest = true, extremeRequestId = 1798236000, saverRequest = true, saverRequestId = 1798236005), both)
+        assertEquals(both.copy(extremeRequest = false, extremeRequestId = 1798236010), both.withRequest(Mode.EXTREME, false, 1798236010))
     }
 
     // The script reads the number as a 32-bit value.
-    @Test fun extremeRequest_invalidNumberIsZero() {
-        assertEquals(0L, parseSettings("extreme_request_id=-1").extremeRequestId)
-        assertEquals(0L, parseSettings("extreme_request_id=4294967296").extremeRequestId)
-        assertEquals(0L, parseSettings("extreme_request_id=abc").extremeRequestId)
+    @Test fun request_invalidNumberIsZero() {
+        for (id in listOf("-1", "4294967296", "abc")) {
+            assertEquals(0L, parseSettings("extreme_request_id=$id").extremeRequestId)
+            assertEquals(0L, parseSettings("saver_request_id=$id").saverRequestId)
+        }
+    }
+
+    // v10: a file written by app v9 has no request for battery saver.
+    @Test fun saverRequest_missingInSettingsOfV9() {
+        val s = parseSettings("saver_enabled=1\nsaver_pct=40\nextreme_enabled=0\nextreme_pct=10\nextreme_request=1\nextreme_request_id=1798236000\n")
+        assertEquals(Settings(saverEnabled = true, saverPct = 40, extremeRequest = true, extremeRequestId = 1798236000), s)
     }
 
     // The app language may be unreadable before the first unlock: fall back to the phone language.

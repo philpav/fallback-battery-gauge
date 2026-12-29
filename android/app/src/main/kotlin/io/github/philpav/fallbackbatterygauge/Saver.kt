@@ -78,29 +78,54 @@ object StatusListeners {
     fun fire() = listeners.toList().forEach { it() }
 }
 
-/** Has the script answered the last request by hand? */
-enum class Answer { DONE, WAITING, MISSING }
+/** Has the script answered the last request by hand? BUSY: it is still working on the request for the other mode. */
+enum class Answer { DONE, WAITING, BUSY, MISSING }
+
+/** The answer to the last request, for the switch of [mode]; [asked] is the mode that request was about. */
+fun answerFor(asked: Mode?, answer: Answer, mode: Mode): Answer = when {
+    mode == asked -> answer
+    answer == Answer.WAITING -> Answer.BUSY
+    else -> Answer.DONE
+}
 
 /** What to say next to the switch, or as the second line of the tile. */
-enum class ExtremeHint { OLD_MODULE, UNSUPPORTED, PLUGGED_IN, APP_MISSING, WAITING, NO_ANSWER }
+enum class ModeHint { OLD_MODULE, UNSUPPORTED, PLUGGED_IN, APP_MISSING, IN_EXTREME, WAITING, NO_ANSWER }
 
-/** How the switch "Extreme mode now" and the tile look. [on] is what the script reported, never what was asked for. */
-data class ExtremeControl(val on: Boolean, val enabled: Boolean, val hint: ExtremeHint?)
+/** How the switches for "now" and the tile look. [on] is what the script reported, never what was asked for. */
+data class ModeControl(val on: Boolean, val enabled: Boolean, val hint: ModeHint?)
 
 /**
  * With a cable connected Android refuses its battery saver, so extreme mode cannot be turned on there, but it can
  * still be turned off. [state] is `null` until the first status arrives; trying is allowed then.
  */
-fun extremeControl(state: SaverState?, plugged: Boolean, answer: Answer): ExtremeControl {
+fun extremeControl(state: SaverState?, plugged: Boolean, answer: Answer): ModeControl {
     val on = state?.stage == Stage.EXTREME
     return when {
-        answer == Answer.WAITING -> ExtremeControl(on, false, ExtremeHint.WAITING)
-        state?.extreme == ExtremeSupport.OLD_MODULE -> ExtremeControl(false, false, ExtremeHint.OLD_MODULE)
-        state?.extreme == ExtremeSupport.UNSUPPORTED -> ExtremeControl(false, false, ExtremeHint.UNSUPPORTED)
-        !on && plugged -> ExtremeControl(false, false, ExtremeHint.PLUGGED_IN)
-        answer == Answer.MISSING -> ExtremeControl(on, true, ExtremeHint.NO_ANSWER)
-        !on && state?.extreme == ExtremeSupport.APP_MISSING -> ExtremeControl(false, true, ExtremeHint.APP_MISSING)
-        else -> ExtremeControl(on, true, null)
+        answer == Answer.BUSY -> extremeControl(state, plugged, Answer.DONE).copy(enabled = false)
+        answer == Answer.WAITING -> ModeControl(on, false, ModeHint.WAITING)
+        state?.extreme == ExtremeSupport.OLD_MODULE -> ModeControl(false, false, ModeHint.OLD_MODULE)
+        state?.extreme == ExtremeSupport.UNSUPPORTED -> ModeControl(false, false, ModeHint.UNSUPPORTED)
+        !on && plugged -> ModeControl(false, false, ModeHint.PLUGGED_IN)
+        answer == Answer.MISSING -> ModeControl(on, true, ModeHint.NO_ANSWER)
+        !on && state?.extreme == ExtremeSupport.APP_MISSING -> ModeControl(false, true, ModeHint.APP_MISSING)
+        else -> ModeControl(on, true, null)
+    }
+}
+
+/**
+ * "Battery Saver now" (v10) shows whether this stage is in effect, whoever wanted it. Extreme mode includes it, so the switch is
+ * on but locked then. Android's own battery saver alone does not count: the processor is not slowed down.
+ */
+fun saverControl(state: SaverState?, plugged: Boolean, answer: Answer): ModeControl {
+    val on = state != null && state.stage != Stage.OFF
+    return when {
+        answer == Answer.BUSY -> saverControl(state, plugged, Answer.DONE).copy(enabled = false)
+        answer == Answer.WAITING -> ModeControl(on, false, ModeHint.WAITING)
+        state?.extreme == ExtremeSupport.OLD_MODULE -> ModeControl(false, false, ModeHint.OLD_MODULE)
+        state?.stage == Stage.EXTREME -> ModeControl(true, false, ModeHint.IN_EXTREME)
+        !on && plugged -> ModeControl(false, false, ModeHint.PLUGGED_IN)
+        answer == Answer.MISSING -> ModeControl(on, true, ModeHint.NO_ANSWER)
+        else -> ModeControl(on, true, null)
     }
 }
 
@@ -111,9 +136,9 @@ fun extremeControl(state: SaverState?, plugged: Boolean, answer: Answer): Extrem
 const val ANSWER_TIMEOUT_MS: Long = 10_000
 
 /** Sends requests by hand to the script and watches for its answer, for the settings screen and for the tile. */
-class ExtremeRequest(private val context: Context, private val onChange: () -> Unit) {
-    var answer: Answer = Answer.DONE
-        private set
+class ModeRequest(private val context: Context, private val onChange: () -> Unit) {
+    private var asked: Mode? = null
+    private var answer = Answer.DONE
 
     private val handler = Handler(Looper.getMainLooper())
     private val timeout = Runnable {
@@ -134,8 +159,11 @@ class ExtremeRequest(private val context: Context, private val onChange: () -> U
         answer = Answer.DONE
     }
 
-    fun send(on: Boolean) {
-        SettingsStore.update(context) { it.withExtremeRequest(on, System.currentTimeMillis() / 1000) }
+    fun answerTo(mode: Mode): Answer = answerFor(asked, answer, mode)
+
+    fun send(mode: Mode, on: Boolean) {
+        SettingsStore.update(context) { it.withRequest(mode, on, System.currentTimeMillis() / 1000) }
+        asked = mode
         answer = Answer.WAITING
         handler.removeCallbacks(timeout)
         handler.postDelayed(timeout, ANSWER_TIMEOUT_MS)

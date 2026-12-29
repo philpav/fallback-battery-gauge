@@ -20,14 +20,23 @@ data class Settings(
     val extremePct: Int = 10,
     val extremeRequest: Boolean = false,
     val extremeRequestId: Long = 0,
+    // v10: battery saver by hand, too
+    val saverRequest: Boolean = false,
+    val saverRequestId: Long = 0,
 )
 
+/** The two modes that can be turned on and off by hand. */
+enum class Mode { SAVER, EXTREME }
+
 /**
- * "Extreme mode now" from the switch or the tile. The number is the time in Unix seconds: the script acts once per
- * number and ignores requests older than two minutes, so neither a reboot nor a reinstall repeats an old one.
+ * "Battery Saver now" and "Extreme mode now" from the switches or the tile. The number is the time in Unix seconds: the
+ * script acts once per number and ignores requests older than two minutes, so neither a reboot nor a reinstall repeats
+ * an old one.
  */
-fun Settings.withExtremeRequest(on: Boolean, nowSeconds: Long): Settings =
-    copy(extremeRequest = on, extremeRequestId = maxOf(nowSeconds, extremeRequestId + 1))
+fun Settings.withRequest(mode: Mode, on: Boolean, nowSeconds: Long): Settings = when (mode) {
+    Mode.SAVER -> copy(saverRequest = on, saverRequestId = maxOf(nowSeconds, saverRequestId + 1))
+    Mode.EXTREME -> copy(extremeRequest = on, extremeRequestId = maxOf(nowSeconds, extremeRequestId + 1))
+}
 
 /** Charge limit choices: millivolts to the approximate charge level of the module's voltage table. */
 val CHARGE_LIMIT_OPTIONS: List<Pair<Int, Int>> = listOf(4180 to 80, 4240 to 85, 4300 to 90, 4385 to 95)
@@ -48,7 +57,9 @@ fun Settings.toConf(): String =
         "extreme_enabled=${if (extremeEnabled) 1 else 0}\n" +
         "extreme_pct=$extremePct\n" +
         "extreme_request=${if (extremeRequest) 1 else 0}\n" +
-        "extreme_request_id=$extremeRequestId\n"
+        "extreme_request_id=$extremeRequestId\n" +
+        "saver_request=${if (saverRequest) 1 else 0}\n" +
+        "saver_request_id=$saverRequestId\n"
 
 /** Missing, invalid or unoffered values fall back to the default, field by field. */
 fun parseSettings(text: String?): Settings {
@@ -62,6 +73,7 @@ fun parseSettings(text: String?): Settings {
         else -> def
     }
     fun option(key: String, options: List<Int>, def: Int) = m[key]?.toIntOrNull()?.takeIf { it in options } ?: def
+    fun number(key: String, def: Long) = m[key]?.toLongOrNull()?.takeIf { it in 0..Int.MAX_VALUE.toLong() } ?: def
     return Settings(
         chargeLimitEnabled = flag("charge_limit_enabled", d.chargeLimitEnabled),
         chargeLimitMv = option("charge_limit_mv", CHARGE_LIMIT_OPTIONS.map { it.first }, d.chargeLimitMv),
@@ -72,7 +84,9 @@ fun parseSettings(text: String?): Settings {
         extremeEnabled = flag("extreme_enabled", d.extremeEnabled),
         extremePct = option("extreme_pct", SAVER_OPTIONS_PCT, d.extremePct),
         extremeRequest = flag("extreme_request", d.extremeRequest),
-        extremeRequestId = m["extreme_request_id"]?.toLongOrNull()?.takeIf { it in 0..Int.MAX_VALUE.toLong() } ?: d.extremeRequestId,
+        extremeRequestId = number("extreme_request_id", d.extremeRequestId),
+        saverRequest = flag("saver_request", d.saverRequest),
+        saverRequestId = number("saver_request_id", d.saverRequestId),
     )
 }
 

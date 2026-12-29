@@ -45,7 +45,7 @@ class StringsTest {
     @Test fun oneNamePerMode() {
         for (l in languages) for (mode in listOf("saver", "extreme")) {
             val name = strings(l).getValue("stage_$mode")
-            for (key in listOf("settings_$mode", "settings_${mode}_at")) {
+            for (key in listOf("settings_$mode", "settings_${mode}_at", "settings_${mode}_now")) {
                 val label = strings(l).getValue(key)
                 assertTrue("$key in $l does not say $name: $label", label.contains(name, ignoreCase = true))
             }
@@ -60,6 +60,22 @@ class StringsTest {
             val s = strings(l)
             assertTrue(l, s.getValue("settings_extreme_info").contains(s.getValue("stage_saver"), ignoreCase = true))
         }
+    }
+
+    /**
+     * v10: both switches for "now" stand together, first in the power saving part, with one explanation. Android must not
+     * restore them after a rotation: that would count as a tap and send a request.
+     */
+    @Test fun switchesByHandAreNotRestored() {
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/res/layout/activity_settings.xml"))
+        val nodes = doc.getElementsByTagName("Switch")
+        val switches = (0 until nodes.length).map { nodes.item(it).attributes }
+        val ids = switches.map { it.getNamedItem("android:id").nodeValue.substringAfter('/') }
+        assertEquals(listOf("charge_limit", "shutdown", "saver_now", "extreme_now", "saver", "extreme"), ids)
+        for (id in listOf("saver_now", "extreme_now")) {
+            assertEquals(id, "false", switches[ids.indexOf(id)].getNamedItem("android:saveEnabled")?.nodeValue)
+        }
+        assertTrue("@string/settings_now_info" in File("src/main/res/layout/activity_settings.xml").readText())
     }
 
     @Test fun appNames() {

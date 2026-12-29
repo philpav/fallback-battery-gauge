@@ -42,6 +42,8 @@
     <string name="settings_shutdown">电量耗尽时关机</string>
     <string name="settings_shutdown_at">关机电压</string>
     <string name="settings_old_module">省电功能需要 9 或更高版本的模块。请更新模块。</string>
+    <string name="settings_saver_now">立即开启省电模式</string>
+    <string name="settings_now_info">在任何电量下立即生效，直到你将其关闭或手机开始充电。</string>
     <string name="settings_saver">自动开启省电模式</string>
     <string name="settings_saver_at">开启省电模式于</string>
     <string name="settings_saver_info">电量降到此值时，模块会开启 Android 的省电模式、降低处理器频率，并让屏幕最多 30 秒后关闭。不会暂停应用。充电时或电量高出 10 个百分点后会自动结束。</string>
@@ -57,6 +59,7 @@
     <string name="hint_unsupported">不支持</string>
     <string name="hint_plugged_in">拔掉充电线后可用</string>
     <string name="hint_app_missing">请检查必需应用</string>
+    <string name="hint_in_extreme">已包含在超级省电模式中</string>
     <string name="hint_waiting">请稍候…</string>
     <string name="hint_no_answer">模块没有响应</string>
     <string name="settings_language">更改语言</string>

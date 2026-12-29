@@ -9,7 +9,7 @@ import android.service.quicksettings.TileService
 
 /** Quick settings tile "Extreme mode" (v9): a tap asks the module's script to turn it on or off. */
 class ExtremeTileService : TileService() {
-    private val request = ExtremeRequest(this) { render() }
+    private val request = ModeRequest(this) { render() }
     private var listening = false
     private var plugged = false
     private val battery = object : BroadcastReceiver() {
@@ -36,7 +36,7 @@ class ExtremeTileService : TileService() {
 
     override fun onClick() {
         val c = control()
-        if (c.enabled) request.send(!c.on)
+        if (c.enabled) request.send(Mode.EXTREME, !c.on)
     }
 
     private fun stop() {
@@ -46,7 +46,7 @@ class ExtremeTileService : TileService() {
         request.stop()
     }
 
-    private fun control() = extremeControl(SaverStateStore.read(this), plugged, request.answer)
+    private fun control() = extremeControl(SaverStateStore.read(this), plugged, request.answerTo(Mode.EXTREME))
 
     private fun render() {
         val tile = qsTile ?: return
@@ -54,7 +54,7 @@ class ExtremeTileService : TileService() {
         val texts = Notifier.localized(this)
         tile.label = texts.getString(R.string.extreme_mode)
         tile.state = when {
-            !c.enabled && c.hint != ExtremeHint.WAITING -> Tile.STATE_UNAVAILABLE
+            !c.enabled && c.hint != ModeHint.WAITING -> Tile.STATE_UNAVAILABLE
             c.on -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
@@ -63,12 +63,13 @@ class ExtremeTileService : TileService() {
         tile.updateTile()
     }
 
-    private fun ExtremeHint.tileText(): Int = when (this) {
-        ExtremeHint.OLD_MODULE -> R.string.hint_old_module
-        ExtremeHint.UNSUPPORTED -> R.string.hint_unsupported
-        ExtremeHint.PLUGGED_IN -> R.string.hint_plugged_in
-        ExtremeHint.APP_MISSING -> R.string.hint_app_missing
-        ExtremeHint.WAITING -> R.string.hint_waiting
-        ExtremeHint.NO_ANSWER -> R.string.hint_no_answer
+    private fun ModeHint.tileText(): Int = when (this) {
+        ModeHint.OLD_MODULE -> R.string.hint_old_module
+        ModeHint.UNSUPPORTED -> R.string.hint_unsupported
+        ModeHint.PLUGGED_IN -> R.string.hint_plugged_in
+        ModeHint.APP_MISSING -> R.string.hint_app_missing
+        ModeHint.IN_EXTREME -> R.string.hint_in_extreme
+        ModeHint.WAITING -> R.string.hint_waiting
+        ModeHint.NO_ANSWER -> R.string.hint_no_answer
     }
 }
