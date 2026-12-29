@@ -137,7 +137,7 @@
   - [x] Liste wie vorher nach Schalter, Androids eigenem Schalter, Laden, Schwelle + 10, `stop.sh` und `kill -9`: `real_test.sh`. Nach der Kachel: von Hand.
   - [x] Liste wie vorher nach einem Neustart mitten im Extrem-Modus (nach 47 s) und nach dem Abschalten des Moduls (nach 0,9 s; ganz fertig nach rund 4 s, der Merker verschwindet mit der nächsten Messung). Das Entfernen ist nur in der Nachbildung geprüft.
   - [x] Eine pausierte App, die Android neu ausnimmt, verliert die Ausnahme wieder: `real_test.sh` (2b). Das echte Trennen der Uhr ist nicht geprüft.
-  - [ ] Eine App im Extrem-Modus auf Googles Liste setzen.
+  - [x] Eine App im Extrem-Modus auf Googles Liste setzen: Ihre Ausnahme kommt in der fünften Runde zurück und verschwindet dann aus dem Merker (mit Runden von 10 s geprüft).
   - [x] Die Uhr bleibt verbunden, und Benachrichtigungen kommen an, obwohl ihre App pausiert ist und keine Ausnahme mehr hat. Android selbst hält deren Zugriff auf die Benachrichtigungen. In 92 Minuten Akkubetrieb, 23 davon im Extrem-Modus, hielt sie das Handy nicht wach und rechnete 11 Sekunden. Steht im README.
   - [ ] Eine Nacht im Extrem-Modus.
 - [ ] Nach Rückfrage: veröffentlichen, zuerst der Tag `v10`, dann `main`.
