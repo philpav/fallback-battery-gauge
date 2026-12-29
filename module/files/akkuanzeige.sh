@@ -356,8 +356,10 @@ while :; do
 
   if [ $ONCE = 1 ]; then echo "$LINE"; exit 0; fi
 
-  # Lebenszeichen für den Wächter, Einstellungen der App (jede Runde neu, Ungültiges = Standard)
+  # Lebenszeichen für den Wächter, Einstellungen der App (jede Runde neu, Ungültiges = Standard). Der Horcher startet vor dem Lesen:
+  # Sonst ginge eine Änderung während der ersten Runde bis zur nächsten Messung verloren.
   : > "$PIDF.hb" 2>/dev/null
+  if [ $WAKE = 0 ] || { [ $WAKE = 1 ] && ! kill -0 "$IPID" 2>/dev/null; }; then WAKE=0; wake_start; fi
   read_settings
 
   # Ladegrenze aus: ein gescheiterter Versuch ist vergessen. Beim nächsten Einschalten wird neu versucht und neu hingewiesen.
@@ -489,6 +491,5 @@ while :; do
 
   # Sparstufen zuletzt: Keiner dieser Systemaufrufe darf das Herunterfahren bei leerem Akku aufhalten
   saver_update 1
-  if [ $WAKE = 0 ] || { [ $WAKE = 1 ] && ! kill -0 "$IPID" 2>/dev/null; }; then WAKE=0; wake_start; fi
   wait_round "$INTERVAL"
 done

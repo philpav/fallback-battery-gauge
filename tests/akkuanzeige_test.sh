@@ -503,6 +503,10 @@ t_warnung() {
   mkfake 4000000 4200000; echo '<map></map>' > "$FL_PREFS"; conf ''; bg 30; bis 10 messungen 1; sleep 1; : > "$C"
   wunsch 1; bis 5 hat 'reason extreme_app_missing'; sleep 1
   hat 'kind status' && zeigt 'kind notice --es reason extreme_app_missing' && ok || bad "v16b: Hinweis sofort ersetzt [$(cat "$C")]"; halt
+  # v16c) Änderung, während die erste Runde noch läuft (die Meldung an die App dauert 2 s) -> gilt gleich danach, nicht erst nach 30 s
+  mkfake 3700000 4200000; conf ''; mv "$FA/bin/am" "$FA/am.ok"; printf '#!/system/bin/sh\n"%s" "$@"\nsleep 2\n' "$FA/am.ok" > "$FA/bin/am"
+  chmod 755 "$FA/bin/am"; bg 30; bis 10 hat 'kind status'; conf 'saver_enabled=1\nsaver_pct=20\n'
+  bis 12 ist "$STUFE1" && ok || bad "v16c: Änderung in der ersten Runde verloren [$(zustand)]"; halt; mv "$FA/am.ok" "$FA/bin/am"
 }
 
 getan() { fehlt "$FA/lp_user" && fehlt "$FA/lp_armed" && fehlt "$FA/fl_user" && fehlt "$FA/lp_fl"; }      # der nachgestellte Nutzer hat gehandelt
