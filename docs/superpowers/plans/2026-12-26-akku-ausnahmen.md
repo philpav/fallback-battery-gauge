@@ -129,9 +129,17 @@
 ### Task 5: Am Gerät und Veröffentlichung
 
 - [x] Unabhängige Durchsicht des ganzen Zweigs; Befunde testgetrieben beheben.
-- [ ] `scripts/check-personal-data.sh` ohne Befund (`PERSONAL_PATTERN` nur als Umgebungsvariable). Dann nach Rückfrage: Zweig hochladen, die CI baut die App.
-- [ ] Nach Rückfrage: `sh scripts/device-test.sh --real` → PASS. Die Zeit bis „an“ liegt höchstens 1 s über der von Version 9 (3,6–4,8 s).
+- [x] `scripts/check-personal-data.sh` ohne Befund (`PERSONAL_PATTERN` nur als Umgebungsvariable). Dann nach Rückfrage: Zweig hochladen, die CI baut die App.
+- [x] Nach Rückfrage: `sh scripts/device-test.sh --real` → PASS. Die Zeit bis „an“ liegt höchstens 1 s über der von Version 9 (3,6–4,8 s).
 - [ ] Nach Rückfrage: installieren und neu starten, dann die Liste „Vor der Veröffentlichung am Gerät prüfen“ aus der Spec durchgehen.
+  Installiert am 29.12.; Stand der Liste:
+  - [x] Keine pausierte App unter `user,…`: `real_test.sh`.
+  - [x] Liste wie vorher nach Schalter, Androids eigenem Schalter, Laden, Schwelle + 10, `stop.sh` und `kill -9`: `real_test.sh`. Nach der Kachel: von Hand.
+  - [ ] Liste wie vorher nach einem Neustart und nach dem Abschalten des Moduls. Das Entfernen ist nur in der Nachbildung geprüft.
+  - [x] Eine pausierte App, die Android neu ausnimmt, verliert die Ausnahme wieder: `real_test.sh` (2b). Das echte Trennen der Uhr ist nicht geprüft.
+  - [ ] Eine App im Extrem-Modus auf Googles Liste setzen.
+  - [x] Die Uhr bleibt verbunden, und Benachrichtigungen kommen an, obwohl ihre App pausiert ist und keine Ausnahme mehr hat. Android selbst hält deren Zugriff auf die Benachrichtigungen. In 92 Minuten Akkubetrieb, 23 davon im Extrem-Modus, hielt sie das Handy nicht wach und rechnete 11 Sekunden. Steht im README.
+  - [ ] Eine Nacht im Extrem-Modus.
 - [ ] Nach Rückfrage: veröffentlichen, zuerst der Tag `v10`, dann `main`.
 
 ## Abweichungen beim Bauen

@@ -194,8 +194,12 @@ module does not turn extreme mode on without this app and tells you instead.
 
 Pausing alone does not stop an app that is exempt from battery optimization.
 While extreme mode runs, the module therefore takes this exemption away from
-paused apps and gives it back afterwards (since version 10). If you need
-notifications on a watch, put the watch's app on the list.
+paused apps and gives it back afterwards (since version 10).
+
+**Watches.** On the test phone a paired watch stayed connected and kept showing
+notifications while its app was paused, because Android itself keeps that app's
+notification access running. If they stop on yours, put the watch's app on the
+list. If you do not want them there, turn Bluetooth off.
 
 **Everything is undone** when the stage ends, when the display stops, when you
 disable or remove the module and at boot. If the display crashes, the watchdog
@@ -745,8 +749,10 @@ Ein Tipp auf das App-Symbol öffnet die Einstellungen:
   pausierte App von der Akku-Optimierung ausgenommen, ruht diese Ausnahme so
   lange (seit Version 10). Pausierte Apps melden sich nicht und wecken dich
   nicht. „Akkuanzeige“ muss auf der Liste der wichtigen Apps stehen. Langes
-  Tippen auf die Kachel öffnet diese Liste (seit Version 10). Der Extrem-Modus
-  braucht ein ROM mit Googles Extrem-Energiesparmodus.
+  Tippen auf die Kachel öffnet diese Liste (seit Version 10). Eine gekoppelte
+  Uhr zeigt Benachrichtigungen am Testgerät weiter an, auch wenn ihre App
+  pausiert ist. Der Extrem-Modus braucht ein ROM mit Googles
+  Extrem-Energiesparmodus.
 - **Sprache:** Deutsch, Englisch oder vereinfachtes Chinesisch. Ohne eigene
   Wahl folgt die App der Handysprache.
 
