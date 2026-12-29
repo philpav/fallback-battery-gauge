@@ -110,3 +110,20 @@
 - [ ] Nach Rückfrage: Zweig hochladen, die CI baut die App. Nach Rückfrage: auf dem Handy installieren und die Liste „Vor der Veröffentlichung am Gerät prüfen“ aus der Spec durchgehen.
 
 ## Abweichungen beim Bauen
+
+**Beim Bauen (Aufgaben 1 bis 3):**
+
+- Der Fall v31 hat sechs Testgruppen statt vier. So bleibt jede unter einer Minute. Dazu kam v31l (Googles Extrem-Modus fehlt, seine Automatik steht aber noch in den Einstellungen), und v31j ist schärfer.
+- Eine Änderung kurz nach dem Start der Anzeige blieb bis zu eine Minute liegen, weil die Überwachung der Datei erst nach der ersten Runde anlief. Behoben, Test v16c. Stand nicht im Plan, betraf aber auch den neuen Schalter.
+- Der deutsche Text heißt „bis du den Modus ausschaltest“, damit er für beide Schalter passt.
+- Fristen der Tests von 2 bis 5 Sekunden auf 10 erhöht: Unter Last fielen vier Gruppen durch, die allein bestanden.
+
+**Nach der unabhängigen Durchsicht (0 kritisch, 2 wichtig, 9 klein), jeder Punkt zuerst mit einem Test, der fehlschlug:**
+
+- Eine Pause konnte ein Laden überdauern, das das Modul nicht sieht, und die Automatik blieb eine ganze Entladung lang stumm. Neue Regeln in der Spec unter „Automatik“; Tests v32 bis v34. Grundlage für die 20 Punkte: 154 Stunden ohne Kabel im Protokoll des Testgeräts, größter Anstieg 5 Punkte.
+- „Aus“ an einem Kabel ohne Strom ließ Androids gemerkten Energiesparmodus stehen, wenn ihn der Nutzer mit Androids Kachel eingeschaltet hatte (v31m).
+- Mit einem lesbaren Akku schaltete jeder Start den Energiesparmodus kurz ein, wenn er zuletzt von Hand an war (v31n).
+- Die Automatik zählte die Schwelle des Extrem-Modus auch mit, wenn der gar nicht laufen konnte (v35).
+- Fehlt die App in Googles Liste, steht das jetzt direkt am Schalter (`switchHint_appMissing`).
+- Falsche oder ungenaue Sätze in App, Readmes und Änderungsprotokoll berichtigt.
+- Zurückgestellt: Der Einstellungsbildschirm vergisst beim Drehen, dass noch eine Antwort aussteht, und springt nach oben. Jeder Status gilt als Antwort auf einen Wunsch, auch einer, der gerade schon unterwegs war.

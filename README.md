@@ -169,13 +169,15 @@ level.
 
 The stage in effect is shown at the end of the notification's second line.
 
-**When it ends.** Once the level has risen 10 points above the threshold, or
-as soon as the phone really charges: at least 1 A into the battery, or 0.3 A
-in two readings in a row. It then stays off while the cable is connected,
-unless the battery runs down again despite the cable. A cable that delivers
-nothing ends nothing. The module does not notice wireless charging; there only
-the level ends a stage. Android refuses its battery saver while a cable is
-connected; the module's own limits still work there.
+**When it ends.** What started by itself ends once the level has risen
+10 points above the threshold. Every stage ends as soon as the phone really
+charges: at least 1 A into the battery, or 0.3 A in two readings in a row. It
+then stays off while the cable is connected, unless the battery runs down
+again despite the cable. A cable that delivers nothing ends nothing. The module
+does not see the phone charge wirelessly or while it is switched off: after
+that, what started by itself still ends by the level, but what you turned on
+by hand goes on until you turn it off. Android refuses its battery saver while
+a cable is connected; the module's own limits still work there.
 
 **By hand.** The switches „Battery Saver now“ (since version 10) and „Extreme
 mode now“ and the tile „Extreme mode“ work at any level, and the module reacts
@@ -188,9 +190,15 @@ After you turn extreme mode off by hand, it does not come back by itself until
 the next charge. Battery Saver goes on if you had turned it on by hand, and it
 can still start by itself. If you turn off Battery Saver with Android's own
 switch, both stages end. Whenever you turn Battery Saver off, there or in the
-app, the automatic pauses until the next charge, but only if the level is
-already below a threshold. Above it, saving still starts by itself later (up
-to version 9 the automatic always paused).
+app, the automatic pauses until the next charge, but only if it was saving
+already or would start at this level. Otherwise saving still starts by itself
+later (up to version 9 the automatic always paused).
+
+Such a pause does not outlast a charge the module could not see: it also ends
+when the level is 20 points above its lowest since, and for Battery Saver
+10 points above the thresholds. If you switch an automatic on or give it
+another level, its pause ends at once. „Battery Saver now“ during a pause
+brings back only Battery Saver, even at a level where extreme mode would start.
 
 Android's own tile „Battery Saver“ turns on only Android's part, without the
 limits for the CPU clock and the screen. „Battery Saver now“ adds them, and
@@ -220,9 +228,9 @@ disable or remove the module and at boot. If the display crashes, the watchdog
 `guard.sh` does it. What was changed is noted in `saver.state` before every
 change. If the phone restarts before everything is undone, the rest is undone
 after the start, even if the module is disabled or removed by then. Before you
-install a version older than 10, turn both options and extreme mode itself off
-and wait a minute: the older version does not know all of these notes, and
-exemptions still missing then would be lost.
+install a version older than 10, turn off all four switches for Battery Saver
+and extreme mode and wait a minute: the older version does not know all of
+these notes, and exemptions still missing then would be lost.
 
 **Requirements.** Extreme mode needs Google's app
 `com.google.android.flipendo`, which ROMs with Pixel apps have. Without it the
@@ -678,7 +686,7 @@ scripts/
 AKKU_DIR=module/files sh tests/akku_test.sh     # unit tests, any POSIX shell with `local`
 AKKU_DIR=module/files sh tests/guard_test.sh    # watchdog (Linux/Android; also runs on macOS)
 sh tests/check_customize.sh && sh tests/check_meta.sh
-sh scripts/device-test.sh                       # full suite on a rooted phone (adb), about 90 seconds
+sh scripts/device-test.sh                       # full suite on a rooted phone (adb), about 2 minutes
 sh scripts/device-test.sh --app                 # the same, plus the real app
 sh scripts/device-test.sh --real                # only power saving by hand and its ways out, on the real Android
 ```

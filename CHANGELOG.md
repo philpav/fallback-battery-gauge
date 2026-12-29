@@ -20,18 +20,23 @@ versions are the module's `versionCode`.
 
 ### Changed
 - „Save power automatically“ is now called „Battery Saver automatically“, and
-  the settings explain what it does. They also say that extreme mode includes
-  it, even if its switch is off; that has always been the case. The
-  notification uses the same name.
+  the settings explain what it does. They also say that extreme mode always
+  includes it, which is nothing new. The notification uses the same name.
 - If you turn off Battery Saver with Android's own switch, the automatic pauses
-  until the next charge only if the level is already below a threshold. Above
-  it, saving still starts by itself later. Until now it always paused.
+  until the next charge only if it was saving already or would start at this
+  level. Otherwise saving still starts by itself later. Until now it always
+  paused.
+- If you switch an automatic on or give it another level during such a pause,
+  its pause ends at once.
 - `stop.sh` can take up to 8 seconds longer: Android saves a returned exemption
   only 5 seconds later, and the script waits for that.
 
 ### Fixed
 - A setting changed right after the display had started could stay unnoticed
   until the next reading, up to a minute later.
+- After you had turned saving off by hand, the automatic could stay off for a
+  whole discharge: the module does not see the phone charge wirelessly or while
+  it is switched off. Now the level ends the pause, too.
 
 ## [9] - 2026-12-28
 
