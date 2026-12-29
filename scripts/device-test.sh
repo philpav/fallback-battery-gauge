@@ -5,8 +5,8 @@
 #   sh scripts/device-test.sh          scripts only
 #   sh scripts/device-test.sh --app    also the real app: posts test notifications, opens its settings screen and pauses the
 #                                      live display for about two minutes. Keep the phone unlocked.
-#   sh scripts/device-test.sh --real   only the ways out of extreme mode, against the real Android: keeps pausing real apps for
-#                                      about three minutes and restores them. Needs no installed module.
+#   sh scripts/device-test.sh --real   only power saving by hand and its ways out, against the real Android: keeps pausing real
+#                                      apps for about four minutes and restores them. Needs no installed module.
 set -eu
 cd "$(dirname "$0")/.."
 T=/data/local/tmp/akkuanzeige-test

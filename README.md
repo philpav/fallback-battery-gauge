@@ -63,11 +63,11 @@ module turns them into a usable estimate.
   kernel's charging switch: the one LineageOS-based ROMs have, or the two
   switches of Motorola's stock kernel. If the kernel has neither, or the
   switch has no effect, the app says so.
-- **Power saving** (off by default, since v9): below a level you choose, the
-  module turns on Android's battery saver, limits the CPU clock and shortens
-  the screen timeout. Below a second level, or whenever you tap the quick
-  settings tile „Extreme mode“, it also turns on Google's Extreme Battery
-  Saver. See [Power saving](#power-saving).
+- **Power saving** (off by default, since v9): below a level you choose, or
+  whenever you turn it on by hand, the module turns on Android's battery
+  saver, limits the CPU clock and shortens the screen timeout. Below a second
+  level, or whenever you tap the quick settings tile „Extreme mode“, it also
+  turns on Google's Extreme Battery Saver. See [Power saving](#power-saving).
 - **Log**: one CSV line per reading in `/data/local/tmp/akkuanzeige/log.csv`.
 - **Self-retirement**: when Android reports real battery readings again (for
   example after a readable battery is fitted), the module removes its
@@ -87,9 +87,10 @@ Tap the app icon to open the settings:
 |---|---|---|
 | Charge limit | off | stop charging at ≈80 % (4.18 V), ≈85 % (4.24 V), ≈90 % (4.30 V) or ≈95 % (4.385 V) |
 | Shut down when empty | on | at 3.30, 3.35, 3.40, 3.45 or 3.50 V |
+| Battery Saver now | off | on or off at any time (since version 10) |
+| Extreme mode now | off | on or off at any time, also as a quick settings tile |
 | Battery Saver automatically | off | from 5 to 50 % in steps of 5 (preset 20 %) |
 | Extreme mode automatically | off | from 5 to 50 % in steps of 5 (preset 10 %) |
-| Extreme mode now | off | on or off at any time, also as a quick settings tile |
 | Choose essential apps | – | opens Google's list of the apps that extreme mode leaves running |
 | Change language | phone language | opens Android's language page for the app |
 
@@ -163,7 +164,7 @@ level.
 
 | Stage | When | What it does |
 |---|---|---|
-| Battery Saver | shown level at or below „Start Battery Saver at“ | Android's battery saver on; CPU clock at most 1.56/1.65/1.71 GHz (the ROM's own power saving values for the Snapdragon 8 Gen 2); screen timeout at most 30 seconds |
+| Battery Saver | shown level at or below „Start Battery Saver at“, or turned on by hand (since version 10) | Android's battery saver on; CPU clock at most 1.56/1.65/1.71 GHz (the ROM's own power saving values for the Snapdragon 8 Gen 2); screen timeout at most 30 seconds |
 | Extreme mode | shown level at or below „Start extreme mode at“, or turned on by hand | the same, even if „Battery Saver automatically“ is off, plus Google's Extreme Battery Saver: pauses all apps except your essential ones |
 
 The stage in effect is shown at the end of the notification's second line.
@@ -176,14 +177,27 @@ nothing ends nothing. The module does not notice wireless charging; there only
 the level ends a stage. Android refuses its battery saver while a cable is
 connected; the module's own limits still work there.
 
-**By hand.** The tile „Extreme mode“ and the switch „Extreme mode now“ work at
-any level, and the module reacts within seconds. Turning it on needs an
-unplugged phone, turning it off always works. After you turn it off by hand,
-extreme mode does not come back by itself until the next charge; Battery Saver
-still can. If you turn off Android's own battery saver switch, the module ends
-both and waits for the next charge. If you change the screen timeout meanwhile,
-your value stays. A long press on the tile opens the list of essential apps
-(since version 10).
+**By hand.** The switches „Battery Saver now“ (since version 10) and „Extreme
+mode now“ and the tile „Extreme mode“ work at any level, and the module reacts
+within seconds. Turning a stage on needs an unplugged phone, turning it off
+always works. What you turned on by hand lasts until you turn it off or the
+phone really charges, whatever the level. After a restart of the phone Battery
+Saver goes on, extreme mode does not.
+
+After you turn extreme mode off by hand, it does not come back by itself until
+the next charge. Battery Saver goes on if you had turned it on by hand, and it
+can still start by itself. If you turn off Battery Saver with Android's own
+switch, both stages end. Whenever you turn Battery Saver off, there or in the
+app, the automatic pauses until the next charge, but only if the level is
+already below a threshold. Above it, saving still starts by itself later (up
+to version 9 the automatic always paused).
+
+Android's own tile „Battery Saver“ turns on only Android's part, without the
+limits for the CPU clock and the screen. „Battery Saver now“ adds them, and
+then all of it ends with the next charge.
+
+If you change the screen timeout meanwhile, your value stays. A long press on
+the tile „Extreme mode“ opens the list of essential apps (since version 10).
 
 **Essential apps.** Paused apps show no notifications and do not ring.
 Google's own phone, messages, clock and camera apps, the Play Store and the
@@ -577,10 +591,12 @@ If apps are paused although the module says nothing about extreme mode, turn
 it off directly, as root:
 `su 2000 -c 'content call --uri content://com.google.android.flipendo.api --method update_flipendo_mode_method --extra update_flipendo_mode:i:0'`.
 
-**The tile says „Module not responding“**
+**The tile or a switch says „Module not responding“**
 The display script did not answer within 10 seconds. It is not running, or
 Google's app is slow to start; in that case the tile corrects itself shortly
 after. See „No number in the status bar“ above for how to restart the display.
+If only „Battery Saver now“ says so, the module is older than version 10:
+update it and restart the phone.
 
 **The phone switched off unexpectedly**
 After restarting, look at the last lines of `log.csv`.
@@ -632,7 +648,7 @@ module/            contents of the installable zip
     start.sh / stop.sh
 android/           the companion app (Kotlin, no AndroidX, no internet)
   app/src/main/…   UpdateReceiver (root-only), Notifier (number icon), Update (display model),
-                   SettingsActivity + Settings (settings.conf), Saver + ExtremeTileService (extreme mode by hand),
+                   SettingsActivity + Settings (settings.conf), Saver + ExtremeTileService (saving by hand),
                    EssentialAppsActivity (long press on the tile), texts in values/, values-de/, values-zh-rCN/
   app/src/test/…   unit tests (display model, settings, translations, manifest), run in CI
 update.json        version info for the root manager's update check
@@ -647,7 +663,7 @@ tests/
   app_test.sh         the app on the phone: languages, one notification, root-only, settings screen
   akkuanzeige_test.sh integration tests with fake sysfs (charge limit, power saving), device only
   check_stop.sh, check_module.sh  stop and boot checks, device only
-  real_test.sh        extreme mode on the real Android, device only, started by hand
+  real_test.sh        power saving by hand on the real Android, device only, started by hand
 scripts/
   build.sh               reproducible module zip into dist/
   device-test.sh         runs all tests on the phone via adb
@@ -664,7 +680,7 @@ AKKU_DIR=module/files sh tests/guard_test.sh    # watchdog (Linux/Android; also 
 sh tests/check_customize.sh && sh tests/check_meta.sh
 sh scripts/device-test.sh                       # full suite on a rooted phone (adb), about 90 seconds
 sh scripts/device-test.sh --app                 # the same, plus the real app
-sh scripts/device-test.sh --real                # only the ways out of extreme mode, on the real Android
+sh scripts/device-test.sh --real                # only power saving by hand and its ways out, on the real Android
 ```
 
 `device-test.sh` runs everything in its own directory, all suites at the same
@@ -678,8 +694,9 @@ settings screen, so keep the phone unlocked. Install the app before
 `--real` simulates only the battery readings. It turns extreme mode on and off
 in every way the module knows and checks each time that no app stays paused or
 without its exemption from battery optimization. For this it exempts one app
-itself and takes that back at the end. Real apps are paused again and again for
-about three minutes, and nothing needs to be installed.
+itself and takes that back at the end. After that it tests Battery Saver by
+hand. Real apps are paused again and again for about four minutes, and nothing
+needs to be installed.
 
 CI runs:
 - ShellCheck;
@@ -742,6 +759,9 @@ Ein Tipp auf das App-Symbol öffnet die Einstellungen:
   Prozessortakt und verkürzt die Abschaltzeit des Bildschirms auf höchstens
   30 Sekunden. 10 Punkte darüber oder sobald es richtig lädt, ist alles
   wieder wie vorher.
+- **Energiesparmodus jetzt** (seit Version 10): dasselbe sofort und bei jedem
+  Ladestand, bis du den Modus ausschaltest oder das Handy lädt. Einschalten geht
+  nur ohne Kabel. Nach einem Neustart gilt er weiter.
 - **Extrem-Modus** (seit Version 9): Googles Extrem-Energiesparmodus, ab einem
   zweiten Stand oder jederzeit von Hand, auch als Kachel in den
   Schnelleinstellungen. Er enthält den Energiesparmodus, auch wenn

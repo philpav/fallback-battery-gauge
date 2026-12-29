@@ -140,26 +140,36 @@ st 35 3790 none; wn low 15 3713; clear
 # s) App-Symbol: Launcher-Eintrag öffnet die Einstellungen
 cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>/dev/null | grep -q "$P" && ok || bad "s: kein App-Symbol (Launcher)"
 # h6) v8: steht fest, dass die Ladegrenze hier nicht geht, zeigen die Einstellungen das unter dem Schalter
-# x5) v9: "Extrem-Modus jetzt" schreibt einen Wunsch und zeigt den gemeldeten Zustand, nicht den Wunsch
+# x5) v9/v10: Die Schalter für "jetzt" zeigen den gemeldeten Zustand, nicht den Wunsch. Getippt wird hier nicht: Den Wunsch führte die
+#     echte Anzeige nach dem Test aus. Die Seite ist länger als der Bildschirm, deshalb zwei Ausschnitte: ganz oben und ganz unten.
 send --es kind status --ei pct 35 --ei mv 3790 --es cable none --es limit unsupported --es saver off --es extreme unsupported
 am start -W -n $P/.SettingsActivity >/dev/null 2>&1; sleep 2
 dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|ResumedActivity" | grep -q "$P/.SettingsActivity" && ok || bad "s: Einstellungen nicht im Vordergrund (Display entsperrt?)"
-UI=/data/local/tmp/akku_ui.xml; rm -f $UI; uiautomator dump $UI >/dev/null 2>&1
-grep -q "Not available on this device: the kernel has no charging switch." $UI 2>/dev/null && ok || bad "h6: Hinweis fehlt in den Einstellungen"
-dump() { rm -f $UI; uiautomator dump $UI >/dev/null 2>&1; }
-down() { input swipe 500 1800 500 500 200; sleep 1; dump; }                          # zum Ende des Bildschirms blättern
-down; grep -q "Battery Saver automatically" $UI 2>/dev/null && ok || bad "x5: Einstellung zum Sparen fehlt"
-grep -q "Apps are not paused." $UI 2>/dev/null && ok || bad "x5: Erklärung zum Energiesparmodus fehlt"
-grep -q "Extreme mode: not available on this device." $UI 2>/dev/null && ok || bad "x5: Hinweis bei fehlendem Extrem-Modus"
-grep -q "Extreme mode now" $UI 2>/dev/null && bad "x5: Schalter trotz fehlendem Extrem-Modus" || ok
-# Der Bildschirm folgt dem nächsten Status von selbst: jetzt geht es, die eigene App fehlt aber auf der Liste
-stx 35 3790 none off app_missing; down
-grep -q "Extreme mode now" $UI 2>/dev/null && ok || bad "x5: Schalter erscheint nicht"
-grep -q "Includes Battery Saver, even if its switch above is off" $UI 2>/dev/null && ok || bad "x5: Erklärung zum Extrem-Modus fehlt"
-grep -q "to the essential apps. Otherwise it would be paused, too." $UI 2>/dev/null && ok || bad "x5: Hinweis app_missing fehlt"
-stx 35 3790 none off ok; down
-grep -q "to the essential apps. Otherwise" $UI 2>/dev/null && bad "x5: Hinweis app_missing bleibt stehen" || ok
-rm -f $UI
+UI=/data/local/tmp/akku_ui.xml; SEITE=/data/local/tmp/akku_seite.xml
+dump() { rm -f $UI; uiautomator dump $UI >/dev/null 2>&1; cat $UI >> $SEITE 2>/dev/null; }
+seite() { rm -f $SEITE; input swipe 500 600 500 1900 200; sleep 1; dump; input swipe 500 1800 500 500 200; sleep 1; dump; }
+zeigt() { grep -q "$1" $SEITE 2>/dev/null; }
+schalter() { zeigt "text=\"$1\"[^>]* checked=\"$2\"[^>]* enabled=\"$3\""; }                 # <text> <ein true|false> <bedienbar true|false>
+seite; zeigt "Not available on this device: the kernel has no charging switch." && ok || bad "h6: Hinweis fehlt in den Einstellungen"
+zeigt "Battery Saver automatically" && ok || bad "x5: Einstellung zum Sparen fehlt"
+zeigt "Apps are not paused." && ok || bad "x5: Erklärung zum Energiesparmodus fehlt"
+zeigt "Extreme mode: not available on this device." && ok || bad "x5: Hinweis bei fehlendem Extrem-Modus"
+zeigt "Extreme mode now" && bad "x5: Schalter trotz fehlendem Extrem-Modus" || ok
+zeigt "Battery Saver now" && ok || bad "x5: ohne Extrem-Modus fehlt auch der Schalter für den Energiesparmodus"
+# Der Bildschirm folgt dem nächsten Status von selbst: jetzt geht es, die eigene App fehlt aber auf der Liste. Stufe 1 gilt.
+stx 35 3790 none on app_missing; seite
+zeigt "Extreme mode now" && ok || bad "x5: Schalter erscheint nicht"
+zeigt "Includes Battery Saver, even if its switch above is off" && ok || bad "x5: Erklärung zum Extrem-Modus fehlt"
+zeigt "to the essential apps. Otherwise it would be paused, too." && ok || bad "x5: Hinweis app_missing fehlt"
+schalter "Battery Saver now" true true && ok || bad "x5: der Schalter zeigt Stufe 1 nicht an"
+stx 35 3790 none extreme ok; seite
+zeigt "to the essential apps. Otherwise" && bad "x5: Hinweis app_missing bleibt stehen" || ok
+schalter "Extreme mode now" true true && ok || bad "x5: der Schalter zeigt Stufe 2 nicht an"
+schalter "Battery Saver now" true false && zeigt "Included in extreme mode" && ok || bad "x5: im Extrem-Modus nicht gesperrt oder ohne Hinweis"
+stx 35 3790 none off ok; seite
+zeigt "Included in extreme mode" && bad "x5: der Hinweis bleibt nach dem Extrem-Modus stehen" || ok
+zeigt 'text="Battery Saver now"[^>]* checked="false"' && ok || bad "x5: der Schalter bleibt nach dem Ende ein"
+rm -f $UI $SEITE
 input keyevent KEYCODE_BACK
 # x6) v10: langes Tippen auf die Kachel öffnet Googles Liste der wichtigen Apps, nicht die App-Infos. Ohne Googles App die Einstellungen.
 A=android.service.quicksettings.action.QS_TILE_PREFERENCES

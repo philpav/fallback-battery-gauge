@@ -7,6 +7,9 @@ versions are the module's `versionCode`.
 ## [10] - unreleased
 
 ### Added
+- Battery Saver by hand: the switch „Battery Saver now“ turns it on at any
+  level, until you turn it off or the phone charges. It goes on after a restart
+  of the phone, and extreme mode can run on top of it.
 - Extreme mode now also stops paused apps that are exempt from battery
   optimization: they lose the exemption while it runs and get it back
   afterwards. Until now such an app could go on running its jobs in deep sleep
@@ -20,8 +23,15 @@ versions are the module's `versionCode`.
   the settings explain what it does. They also say that extreme mode includes
   it, even if its switch is off; that has always been the case. The
   notification uses the same name.
+- If you turn off Battery Saver with Android's own switch, the automatic pauses
+  until the next charge only if the level is already below a threshold. Above
+  it, saving still starts by itself later. Until now it always paused.
 - `stop.sh` can take up to 8 seconds longer: Android saves a returned exemption
   only 5 seconds later, and the script waits for that.
+
+### Fixed
+- A setting changed right after the display had started could stay unnoticed
+  until the next reading, up to a minute later.
 
 ## [9] - 2026-12-28
 

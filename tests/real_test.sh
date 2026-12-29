@@ -1,8 +1,9 @@
 #!/system/bin/sh
-# Geht am echten Android jeden Weg aus dem Extrem-Modus durch (Handy, root). Danach muss alles sein wie vorher, vor allem
-# darf keine App pausiert bleiben. Nur die Akkuwerte sind nachgebaut; das Modul muss dafür nicht installiert sein.
+# Geht am echten Android jeden Weg aus dem Extrem-Modus durch, dazu den Energiesparmodus von Hand (Handy, root). Danach muss alles
+# sein wie vorher, vor allem darf keine App pausiert bleiben. Nur die Akkuwerte sind nachgebaut; das Modul muss dafür nicht
+# installiert sein.
 #   AKKU_DIR=<ordner mit den skripten> sh real_test.sh
-# ACHTUNG: pausiert rund drei Minuten lang immer wieder echte Apps. Deshalb nur von Hand: sh scripts/device-test.sh --real
+# ACHTUNG: pausiert rund vier Minuten lang immer wieder echte Apps. Deshalb nur von Hand: sh scripts/device-test.sh --real
 # Ausnahmen von der Akku-Optimierung (v10): Zusätzlich zu denen des Nutzers nimmt der Test eine App X selbst aus und am Ende wieder weg.
 D="${TMPDIR:-/data/local/tmp}/realtest.$$"; pass=0; fail=0; BG=""; LAST=0; X=""
 mkdir -p "$D/conf" "$D/mod" "$D/bin" && cp "${AKKU_DIR:?}"/*.sh "$D/" || { echo "FAIL Vorbereitung"; exit 1; }
@@ -46,6 +47,11 @@ voll() { # <name> – gilt Stufe 2 ganz, und läuft die eigene App weiter?
   # Weggenommen wird die Ausnahme gleich nach der Bestätigung von Googles App, die Meldung an die App kommt erst danach
   if [ "$(pkg_state "$X")" = paused ] && ohne_x; then ok; else bad "$1: $X ist $(pkg_state "$X") und $(ohne_x && echo nicht || echo noch) ausgenommen"; fi
 }
+steht() { Z=$(zustand); [ "$Z" = "$SOLL" ]; }
+nur1() { # <name> – gilt genau Stufe 1? Energiesparmodus an, Prozessor gebremst, kurze Abschaltzeit. Alles andere ist wie vorher.
+  set -- "$1" $VORHER; SOLL="1 1555200/1651200/1708800/ $TMO $5 $6 $7 $8"
+  if bis 12 steht; then ok; else bad "$1: nicht genau Stufe 1 [$Z] statt [$SOLL]"; fi
+}
 such_x() { # in Stufe 2: eine pausierte App, die auf keiner Liste steht und auch vorher auf keiner stand. Die Apps des Nutzers fehlen dort
   # jetzt nur vorübergehend: Eine davon verlöre ihre Ausnahme am Ende des Tests für immer.
   local p l; l=$(q cmd deviceidle whitelist) && [ -n "$l" ] || return 0
@@ -66,9 +72,13 @@ werte() { # <mV> <kabel 0|1> <eingang mA> <akku mA, negativ = lädt>
   if [ "$4" -lt 0 ]; then echo Charging; else echo Discharging; fi > "$PS/battery/status"
 }
 conf() { printf '%b' "saver_enabled=$1\nsaver_pct=20\nextreme_enabled=$1\nextreme_pct=10\n$2" > "$D/conf/neu"; mv "$D/conf/neu" "$AKKU_SETTINGS"; }
-wunsch() { # <0|1> – wie ein Tipp auf die Kachel
-  local n; n=$(date +%s); [ "$n" -gt "$LAST" ] || n=$(( LAST + 1 )); LAST=$n; conf "$AUTO" "extreme_request=$1\nextreme_request_id=$n\n"
+WX=0; WXN=0; WS=0; WSN=0
+tipp() { # <spar|extrem> <0|1> – wie ein Tipp auf einen Schalter der App: In der Datei stehen immer beide Wünsche
+  local n; n=$(date +%s); [ "$n" -gt "$LAST" ] || n=$(( LAST + 1 )); LAST=$n
+  if [ "$1" = spar ]; then WS=$2; WSN=$n; else WX=$2; WXN=$n; fi
+  conf "$AUTO" "extreme_request=$WX\nextreme_request_id=$WXN\nsaver_request=$WS\nsaver_request_id=$WSN\n"
 }
+wunsch() { tipp extrem "$1"; }                                                                   # <0|1> – auch die Kachel schreibt ihn so
 an() { # <name> – Extrem von Hand ein; misst die Zeit bis zur Bestätigung
   local a; a=$(uhr); wunsch 1
   if bis 20 meldet extreme; then echo "  $1: an nach $(( $(uhr) - a ))0 ms"; voll "$1"; else bad "$1: Extrem geht nicht an"; fi
@@ -157,5 +167,13 @@ basis 1; AUTO=0; conf 0 ""; an "8 stop.sh"; AKKU_SYSROOT="$F" sh "$D/stop.sh" > 
 # 9) Absturz: der Wächter räumt auf
 basis "$MODUS"; start; an "9 Absturz"; kill -9 $BG; normal "9 Absturz"
 bis 12 grep -q 'power saving undone' "$D/guard.log" && ok || bad "9: nicht der Wächter hat aufgeräumt"     # erst nach dem Speichern
+# 10) v10: Energiesparmodus von Hand, der Extrem-Modus darüber und wieder weg, dann aus
+start; a=$(uhr); tipp spar 1; bis 15 meldet on && echo "  10 von Hand: an nach $(( $(uhr) - a ))0 ms"; nur1 "10 von Hand"
+an "10 Extrem darüber"; wunsch 0; bis 20 meldet on; nur1 "10 nach Extrem"; noch 2; nur1 "10 hält"
+a=$(uhr); tipp spar 0; bis 15 meldet off && echo "  10 von Hand: aus nach $(( $(uhr) - a ))0 ms"; normal "10 von Hand aus"
+# 10b) Laden beendet ihn, und nach dem Abstecken kommt er nicht zurück. 10c) Mit Androids Kachel ein-, mit dem Schalter ausgeschaltet.
+tipp spar 1; bis 15 meldet on; nur1 "10b"; werte 4200 1 2100 -2000; cmd battery reset; bis 20 meldet off; normal "10b Laden"
+werte 4200 0 -18 300; cmd battery unplug; noch 3; normal "10b nach dem Abstecken"
+cmd power set-mode 1 > /dev/null; tipp spar 1; bis 15 meldet on; nur1 "10c"; tipp spar 0; bis 15 meldet off; normal "10c aus heißt aus"
 [ "$(grep -c 'changed by the user' "$D/out")" = 1 ] && ok || bad "eine Umstellung in Googles App wurde nicht genau einmal erkannt (nur in 4)"
 exit 0
