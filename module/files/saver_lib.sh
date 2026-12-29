@@ -51,7 +51,8 @@ req_new() {       # <nummer> <zuletzt bearbeitet> <jetzt> – Exit 0 nur für ei
 
 # --- Zustandsdatei: eine Zeile je Schlüssel. Offene Änderungen: low_power, cpu, timeout, extreme, sticky_level und
 #     exempt (Apps ohne ihre Ausnahme von der Akku-Optimierung, mit Komma getrennt).
-#     Keine Änderungen am Gerät: hold (Pause), xoff (Extrem aus), req (letzter Wunsch), seen (Bremsen schon einmal gesetzt).
+#     Keine Änderungen am Gerät: hold (Pause), xoff (Extrem aus), hand (Energiesparmodus von Hand ein), req und sreq (letzter
+#     Wunsch zu Extrem und zum Energiesparmodus), seen (Bremsen schon einmal gesetzt).
 
 #     Misslingt das Schreiben (Speicher voll), bleibt die Datei, wie sie war: Ohne Notiz nähme niemand mehr etwas zurück.
 

@@ -6,7 +6,7 @@
 # Benachrichtigung. Ohne Angabe laufen alle Gruppen außer "app".
 SRC="$(cd "${AKKU_DIR:-/data/local/tmp/akkuanzeige}" && pwd)"
 LIVE=/data/local/tmp/akkuanzeige
-ALL="lesen android leer melden grenze waechter stock schalter ohne strom1 strom2 strom3 strom4 sparen weck hand laden ausnahme ende haengt uhr ordner aussen warnung start mitten1 mitten2 mitten3 akku1 akku2 akku3 akku4"
+ALL="lesen android leer melden grenze waechter stock schalter ohne strom1 strom2 strom3 strom4 sparen weck hand laden ausnahme ende haengt uhr ordner aussen warnung start mitten1 mitten2 mitten3 akku1 akku2 akku3 akku4 jetzt1 jetzt2 jetzt3 jetzt4 jetzt5 jetzt6"
 
 if [ "${1:-}" != --gruppe ]; then
   [ $# = 0 ] && set -- $ALL
@@ -602,6 +602,85 @@ t_akku4() {
   mkfake 4000000 4200000; fake_exempt $U; stufe2; noch 1; echo nie > "$FA/idle_spaet"; : > "$AKKU_MODDIR/disable"
   bis 8 ist "$NORMAL"; noch 1; [ -x "$CLEAN" ] && stand "$U|$U" && ok || bad "v30g: [$(ls "$AKKU_SERVICED")] [$(liste)] gemerkt [$(gemerkt)]"
   fake_idle_save; noch 1; bis 3 fehlt "$CLEAN" && vergessen && ok || bad "v30g: Skript bleibt liegen, gemerkt [$(gemerkt)]"; halt; rm -f "$AKKU_MODDIR/disable"
+}
+
+# Energiesparmodus von Hand (v10). Wie die App: In der Datei stehen immer beide Wünsche, ihre Nummern wachsen.
+WN=0; WS=0; WSN=0; WX=0; WXN=0
+tipp() { # <spar|extrem> <1 ein | 0 aus> [weitere einstellungen]
+  local n; n=$(date +%s); [ "$n" -gt $WN ] || n=$(( WN + 1 )); WN=$n
+  if [ "$1" = spar ]; then WS=$2; WSN=$n; else WX=$2; WXN=$n; fi
+  conf "${3:-}saver_request=$WS\nsaver_request_id=$WSN\nextreme_request=$WX\nextreme_request_id=$WXN\n"
+}
+an() { # <name> <takt> [einstellungen] – Anzeige starten und den Energiesparmodus von Hand einschalten: Er muss gleich gelten
+  WX=0; WXN=0; bg "$2"; bis 10 messungen 1; sleep 1; tipp spar 1 "${3:-}"; bis 5 ist "$STUFE1" && ok || bad "$1: von Hand ein [$(zustand)]"
+}
+A1='saver_enabled=1\nsaver_pct=20\n'; A2="${A1}extreme_enabled=1\nextreme_pct=10\n"
+t_jetzt1() {
+  # v31) 80 %, keine Automatik: ein und aus gelten sofort, nicht erst mit der nächsten Messung (Takt 30 s)
+  mkfake 4180000 4200000; conf ''; an v31 30; bis 5 meldet "on ok" && ok || bad "v31: Status [$(letzter)]"
+  bis 5 guard_running "$PIDF.guard" && ok || bad "v31: kein Wächter"
+  sleep 1; tipp spar 0; bis 5 ist "$NORMAL" && ok || bad "v31: von Hand aus [$(zustand)]"; bis 5 meldet "off ok" && ok || bad "v31: Status aus [$(letzter)]"; halt
+  # v31b) am Kabel lässt Android ihn nicht zu -> „ein“ wird beantwortet, ändert aber nichts. Läuft er schon, und das Kabel liefert zu
+  #       wenig: aus geht auch dort, und nach dem Abstecken bleibt es dabei
+  mkfake 4000000 4200000 1 Charging 500000 100000; fake_plug; conf ''; bg 30; bis 10 messungen 1; sleep 1; : > "$C"
+  tipp spar 1; bis 5 meldet "off ok" && ok || bad "v31b: keine Antwort am Kabel [$(cat "$C")]"; ist "$NORMAL" && ok || bad "v31b: am Kabel geschaltet [$(zustand)]"; halt
+  mkfake 4000000 4200000; conf ''; an v31b 1; kabel 900000 -200000; noch 3
+  [ "$(cpu)" = "$CPU_SAVE" ] && ok || bad "v31b: ein schwaches Kabel hat ihn beendet [$(zustand)]"
+  tipp spar 0; bis 5 ist "$NORMAL" && ok || bad "v31b: am Kabel nicht aus [$(zustand)]"; abstecken; noch 2
+  ist "$NORMAL" && ok || bad "v31b: nach dem Abstecken wieder an [$(zustand)]"; halt
+}
+t_jetzt2() {
+  # v31c) ein alter Wunsch in der Datei (wiederhergestellte App) schaltet nichts
+  mkfake 4180000 4200000; conf "saver_request=1\nsaver_request_id=$(( $(date +%s) - 600 ))\n"; bg 1; bis 20 messungen 2
+  ist "$NORMAL" && ok || bad "v31c: alter Wunsch hat geschaltet [$(zustand)]"; halt
+  # v31d) Neustart: Er gilt weiter, auch weit über der Schwelle der Automatik. Laden beendet ihn, danach bringt ihn auch ein Neustart nicht zurück.
+  mkfake 4180000 4200000; conf "$A1"; an v31d 1 "$A1"; halt; ist "$NORMAL" && ok || bad "v31d: beim Beenden nicht zurückgenommen [$(zustand)]"
+  bg 1; bis 10 ist "$STUFE1" && ok || bad "v31d: nach dem Neustart vergessen [$(zustand)]"; noch 3; ist "$STUFE1" && ok || bad "v31d: hält nicht [$(zustand)]"
+  kabel 2500000 -2000000; bis 10 ist "$NORMAL" && ok || bad "v31d: Laden beendet ihn nicht [$(zustand)]"
+  noch 1; abstecken; noch 2; ist "$NORMAL" && ok || bad "v31d: nach dem Abstecken wieder an [$(zustand)]"
+  halt; bg 1; noch 2; ist "$NORMAL" && ok || bad "v31d: nach dem Laden und einem Neustart wieder an [$(zustand)]"; halt
+}
+t_jetzt3() {
+  # v31e) der Extrem-Modus darüber und wieder weg -> der Energiesparmodus läuft weiter, bis auch er ausgeschaltet wird
+  mkfake 4180000 4200000; conf ''; an v31e 1; tipp extrem 1; bis 10 ist "$STUFE2" && ok || bad "v31e: Extrem darüber [$(zustand)]"; noch 2
+  tipp extrem 0; bis 10 ist "$STUFE1" && ok || bad "v31e: nach dem Extrem-Modus [$(zustand)]"; noch 3; ist "$STUFE1" && ok || bad "v31e: hält nicht [$(zustand)]"
+  tipp spar 0; bis 5 ist "$NORMAL" && ok || bad "v31e: nicht aus [$(zustand)]"; halt
+  # v31f) die Automatik spart schon -> aus gilt bis zum nächsten Laden
+  mkfake 3700000 4200000; conf "$A1"; bg 1; bis 10 ist "$STUFE1"; noch 1; tipp spar 0 "$A1"; bis 5 ist "$NORMAL" && ok || bad "v31f: nicht aus [$(zustand)]"
+  noch 3; ist "$NORMAL" && ok || bad "v31f: die Automatik hat ihn wieder eingeschaltet [$(zustand)]"
+  kabel 2500000 -2000000; noch 2; abstecken; bis 10 ist "$STUFE1" && ok || bad "v31f: die Pause endet nicht mit dem Laden [$(zustand)]"; halt
+}
+t_jetzt4() {
+  # v31g) über der Schwelle ausgeschaltet -> die Automatik bleibt scharf und spart später von selbst; ebenso nach Androids eigenem Schalter
+  mkfake 4180000 4200000; conf "$A1"; an v31g 1 "$A1"; tipp spar 0 "$A1"; bis 5 ist "$NORMAL"; noch 1
+  volt 3700000; bis 20 ist "$STUFE1" && ok || bad "v31g: die Automatik bleibt nach dem Ausschalten stumm [$(zustand)]"; halt
+  mkfake 4180000 4200000; conf "$A1"; an v31g 1 "$A1"; noch 1; cmd power set-mode 0; bis 5 ist "$NORMAL" && ok || bad "v31g: Androids Schalter [$(zustand)]"
+  noch 2; ist "$NORMAL" && ok || bad "v31g: nach Androids Schalter wieder an [$(zustand)]"
+  volt 3700000; bis 20 ist "$STUFE1" && ok || bad "v31g: die Automatik bleibt nach Androids Schalter stumm [$(zustand)]"; halt
+}
+t_jetzt5() {
+  # v31h) Androids Energiesparmodus ist schon an (seine Kachel) -> das Modul bremst nicht von selbst mit. Ein bremst, aus heißt ganz aus.
+  mkfake 4180000 4200000; conf ''; cmd power set-mode 1; bg 1; bis 10 messungen 2; ist "1 $CPU_FREE 60000 off" && ok || bad "v31h: eingemischt [$(zustand)]"
+  tipp spar 1; bis 5 ist "$STUFE1" && ok || bad "v31h: ein [$(zustand)]"; tipp spar 0; bis 5 ist "$NORMAL" && ok || bad "v31h: aus heißt nicht aus [$(zustand)]"
+  # ... und nach dem Laden kommt er nicht zurück
+  cmd power set-mode 1; tipp spar 1; bis 5 ist "$STUFE1"; noch 1; kabel 2500000 -2000000; bis 10 ist "$NORMAL"; noch 1; abstecken; noch 2
+  ist "$NORMAL" && ok || bad "v31h: kommt nach dem Laden wieder [$(zustand)]"; halt
+  # v31i) beide Automatiken bei 10 %, mit Androids Schalter ausgeschaltet -> „Energiesparmodus jetzt“ bringt nur ihn zurück, nicht den Extrem-Modus
+  mkfake 3680000 4200000; conf "$A2"; bg 1; bis 10 ist "$STUFE2"; noch 1; cmd power set-mode 0; bis 10 ist "$NORMAL" && ok || bad "v31i: Vorbedingung [$(zustand)]"
+  tipp spar 1 "$A2"; bis 5 ist "$STUFE1" && ok || bad "v31i: ein [$(zustand)]"; noch 3; ist "$STUFE1" && ok || bad "v31i: der Extrem-Modus kam ungefragt dazu [$(zustand)]"; halt
+}
+t_jetzt6() {
+  # v31j) der Extrem-Modus geht nicht, weil die eigene App in Googles Liste fehlt -> der Energiesparmodus läuft weiter
+  mkfake 4000000 4200000; echo '<map></map>' > "$FL_PREFS"; conf ''; an v31j 1; noch 1; : > "$C"; tipp extrem 1
+  bis 10 hat 'reason extreme_app_missing'; noch 2; ist "$STUFE1" && meldet "on app_missing" && ok || bad "v31j: [$(zustand)] [$(letzter)]"
+  hat '^cmd power set-mode 0' && bad "v31j: dazwischen kurz ausgeschaltet" || ok; halt
+  # v31l) Googles Extrem-Modus fehlt, seine Automatik steht aber noch in den Einstellungen und verlangt ihn -> der Energiesparmodus gilt
+  mkfake 3680000 4200000; : > "$FA/no_fl"; conf 'extreme_enabled=1\n'; an v31l 1 'extreme_enabled=1\n'; noch 2
+  ist "$STUFE1" && meldet "on unsupported" && ok || bad "v31l: [$(zustand)] [$(letzter)]"; halt
+  # v31k) die App wird entfernt, oder das Modul wird abgeschaltet -> Schluss, auch wenn das Modul gleich wieder eingeschaltet wird
+  mkfake 4000000 4200000; conf ''; an v31k 1; rm -f "$AKKU_SETTINGS"; bis 10 ist "$NORMAL" && ok || bad "v31k: läuft ohne App weiter [$(zustand)]"; halt
+  mkfake 4000000 4200000; conf ''; an v31k 1; : > "$AKKU_MODDIR/disable"; bis 10 ist "$NORMAL" && ok || bad "v31k: Modul abgeschaltet [$(zustand)]"
+  rm -f "$AKKU_MODDIR/disable"; noch 3; ist "$NORMAL" && ok || bad "v31k: von selbst wieder an [$(zustand)]"; halt
 }
 
 t_app() {

@@ -41,7 +41,7 @@
 - Consumes: `saver_want`, `req_new`, `st_get`, `st_put`, `st_del`, `lp_get`, `hyst`.
 - Produces: Variablen `SMAN` (von Hand ein, 0|1), `S1` (Stufe 1 gewünscht: Schwelle oder von Hand), `AUTO` (die Automatik verlangt gerade eine Stufe oder tat es bis zu diesem Schritt), `SRL` (letzter bearbeiteter Wunsch).
 
-- [ ] **Step 1: Tests** in vier neuen Gruppen `jetzt1` bis `jetzt4`. `tipp <spar|extrem> <1|0> [einstellungen]` schreibt wie die App immer beide Wünsche mit wachsender Nummer.
+- [ ] **Step 1: Tests** in sechs neuen Gruppen `jetzt1` bis `jetzt6`. `tipp <spar|extrem> <1|0> [einstellungen]` schreibt wie die App immer beide Wünsche mit wachsender Nummer.
   - `v31` 80 %, keine Automatik, Takt 30 s: ein → `STUFE1` in 5 s, Status `on ok`, Wächter läuft. Aus → `NORMAL` in 5 s, Status `off ok`.
   - `v31b` am Kabel: ein → Status `off ok`, nichts geschaltet. Läuft der Modus schon und das Kabel liefert zu wenig (200 mA netto): aus → `NORMAL`, auch nach dem Abstecken.
   - `v31c` ein Wunsch von vor 10 Minuten → `NORMAL`.
@@ -53,7 +53,7 @@
   - `v31i` beide Automatiken, Stand 10 %, `STUFE2`: mit Androids Schalter aus → `NORMAL`; dann ein → `STUFE1`, auch nach drei Messungen nicht `STUFE2`.
   - `v31j` ein, dann Extrem, aber die eigene App fehlt in Googles Liste → `STUFE1` bleibt, Status `on app_missing`.
   - `v31k` ein, dann verschwindet `settings.conf` → `NORMAL`. Ein, dann `disable` im Modulordner → `NORMAL`; nach dem Löschen von `disable` bleibt es dabei.
-- [ ] **Step 2:** Am Handy in der Nachbildung laufen lassen: `sh akkuanzeige_test.sh jetzt1 jetzt2 jetzt3 jetzt4`. Expected: FAIL in jeder Gruppe, weil „ein“ nichts schaltet.
+- [ ] **Step 2:** Am Handy in der Nachbildung laufen lassen: `sh akkuanzeige_test.sh jetzt1 … jetzt6`. Expected: FAIL in jeder Gruppe, weil „ein“ nichts schaltet.
 - [ ] **Step 3: Umsetzen** in `akkuanzeige.sh`:
   - `read_settings` liest `SRQ` und `SRQID`.
   - `saver_step` bestimmt `L1`, `L2` und `AUTO`, bevor es fragt, was der Nutzer getan hat; `S1` danach.
@@ -87,7 +87,7 @@
   | Schlüssel | Deutsch | Englisch | Chinesisch |
   |---|---|---|---|
   | `settings_saver_now` | Energiesparmodus jetzt | Battery Saver now | 立即开启省电模式 |
-  | `settings_now_info` | Gilt sofort und bei jedem Ladestand, bis du ihn ausschaltest oder das Handy lädt. | Takes effect at once and at any level, until you turn it off or the phone charges. | 在任何电量下立即生效，直到你将其关闭或手机开始充电。 |
+  | `settings_now_info` | Gilt sofort und bei jedem Ladestand, bis du den Modus ausschaltest oder das Handy lädt. | Takes effect at once and at any level, until you turn it off or the phone charges. | 在任何电量下立即生效，直到你将其关闭或手机开始充电。 |
   | `hint_in_extreme` | Im Extrem-Modus enthalten | Included in extreme mode | 已包含在超级省电模式中 |
 
 - [ ] **Step 4:** Übersetzen und testen. Expected: alle Tests grün.

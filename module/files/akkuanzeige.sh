@@ -117,9 +117,13 @@ LFAIL=0; INEFF=0; PFAIL=0; NOTED=0
 # nicht (1 Fehler, 2 die eigene App fehlt in Googles Liste). XSEEN = der Modus, den Googles App nach dem Einschalten nennt.
 # XNOTE = der Hinweis auf die fehlende App steht an, XNOTED = er ging seit dem letzten Laden oder Wunsch schon hinaus.
 # LPSEEN = Androids Energiesparmodus war in dieser Stufe ohne Kabel schon an.
+# v10: SMAN = Energiesparmodus von Hand ein. Er gilt bis zum nächsten Laden und wie Androids eigener über einen Neustart hinaus;
+# Extrem von Hand endet dagegen mit der Anzeige, weil es Apps pausiert. S1 = Stufe 1 ist gewünscht (Schwelle oder von Hand),
+# AUTO = die Automatik verlangt gerade eine Stufe, RL/SRL = Nummer des letzten Wunsches zu Extrem/zum Energiesparmodus.
 STAGE=0; XST=ok; L1=0; L2=0; LATCH=0; CC=0; DISC=0; BAD=0; MAN=0; XRUN=0; XSEEN=""; XBLK=0; XFAIL=0; XNOTED=0; XN=0
 LPSEEN=0; LASTON=0; SPCT=""; IPID=""; WAKE=0; XNOTE=0
 HOLD=$(st_get hold); HOLD=${HOLD:-0}; XOFF=$(st_get xoff); XOFF=${XOFF:-0}; RL=$(st_get req); RL=${RL:-0}
+S1=0; AUTO=0; SRL=$(st_get sreq); SRL=${SRL:-0}; SMAN=0; [ "$(st_get hand)" = 1 ] && SMAN=1
 
 read_settings() {   # Einstellungen der App (jede Runde und nach jedem Weckruf neu, Ungültiges = Standard)
   local c
@@ -134,6 +138,8 @@ read_settings() {   # Einstellungen der App (jede Runde und nach jedem Weckruf n
   EX_PCT=$(settings_get "$c" extreme_pct 10 5 50)
   RQ=$(settings_get "$c" extreme_request 0 0 1)
   RQID=$(settings_get "$c" extreme_request_id 0 0 2147483647)
+  SRQ=$(settings_get "$c" saver_request 0 0 1)
+  SRQID=$(settings_get "$c" saver_request_id 0 0 2147483647)
 }
 
 saver_count() {     # Zähler, nur in der Messrunde: Ein Weckruf ist keine Messung (zwei schnelle Tipps wären sonst zwei Messungen)
@@ -148,12 +154,43 @@ saver_count() {     # Zähler, nur in der Messrunde: Ein Weckruf ist keine Messu
   else DISC=0; fi
   if [ $LATCH = 1 ] && [ $was = 0 ]; then
     # Es wird wieder geladen: alle Ausnahmen enden, und Android soll den Energiesparmodus nicht zurückholen
-    MAN=0; XBLK=0; XFAIL=0; XNOTED=0; HOLD=0; XOFF=0; st_del hold; st_del xoff
+    MAN=0; XBLK=0; XFAIL=0; XNOTED=0; HOLD=0; XOFF=0; st_del hold; st_del xoff; hand_off
     if [ "$SV_ON" = 1 ] || [ "$EX_ON" = 1 ]; then sticky_clear 0; fi
   fi
 }
 
-saver_request() {   # <usb_online> – ein neuer Wunsch von Hand aus der App oder der Kachel
+hand_off() { [ $SMAN = 0 ] || { SMAN=0; st_del hand; }; }      # der Energiesparmodus gilt nicht mehr von Hand
+
+pause_auto() {      # Der Nutzer hat ausgeschaltet: Verlangt die Automatik gerade eine Stufe, wartet sie bis zum nächsten Laden. Sonst
+  # bleibt sie scharf: Wer bei 60 % ausschaltet, will bei 40 % trotzdem sparen.
+  [ $AUTO = 1 ] || return 1
+  HOLD=1; st_put hold 1
+}
+
+hand_request() {    # <usb_online> – ein neuer Wunsch zum Energiesparmodus aus der App
+  local new=0
+  [ -f "$SETTINGS" ] || hand_off        # App entfernt oder ihr Speicher geleert, siehe saver_request
+  [ "$SRQID" != "$SRL" ] || return 0
+  req_new "$SRQID" "$SRL" "$(date +%s)" && new=1
+  SRL=$SRQID; st_put sreq "$SRL"
+  [ $new = 1 ] || return 0
+  if [ "$SRQ" = 1 ]; then
+    [ "$1" = 1 ] && return 0          # am Kabel lässt Android ihn nicht zu
+    SMAN=1; st_put hand 1; echo "saver: battery saver requested"
+    if [ "$HOLD" = 1 ]; then
+      HOLD=0; st_del hold
+      # Die Pause galt auch dem Extrem-Modus. Gewünscht ist nur der Energiesparmodus, also bringt die Automatik Extrem nicht dazu.
+      [ $L2 = 0 ] || { XOFF=1; st_put xoff 1; }
+    fi
+  else
+    hand_off; pause_auto; echo "saver: battery saver turned off in the app"
+  fi
+  # Von nun an gehört Androids Energiesparmodus dem Modul, auch wenn ihn der Nutzer mit Androids Kachel eingeschaltet hatte: Aus
+  # heißt aus, und nach dem Laden kommt er nicht zurück.
+  [ "$(lp_get)" != 1 ] || st_put low_power 1
+}
+
+saver_request() {   # <usb_online> – ein neuer Wunsch zum Extrem-Modus aus der App oder der Kachel
   local new=0
   [ -f "$SETTINGS" ] || MAN=0           # App entfernt oder ihr Speicher geleert: Von Hand könnte Extrem niemand mehr beenden
   [ "$RQID" != "$RL" ] || return 0
@@ -186,7 +223,9 @@ saver_user() {      # <usb_online> – hat der Nutzer in Stufe 1 oder 2 selbst e
   if [ "$1" = 0 ] && lp_gone; then
     # Android schaltet den Energiesparmodus auch selbst aus, wenn kurz ein Kabel steckte; das ist kein Wunsch des Nutzers
     if ! q dumpsys power | grep -q 'mLastChangedStrReason=Plugged in'; then
-      HOLD=1; MAN=0; st_put hold 1; echo "saver: battery saver turned off by the user, pausing until charged"
+      MAN=0; hand_off
+      if pause_auto; then echo "saver: battery saver turned off by the user, pausing until charged"
+      else echo "saver: battery saver turned off by the user"; fi
     fi
     LPSEEN=0
   fi
@@ -229,17 +268,17 @@ saver_extreme() {   # <usb_online> <messrunde 0|1> – Stufe 2 ein- oder weiterf
        saver_hint ;;
     *) XFAIL=$(( XFAIL + 1 )); MAN=0; [ $XFAIL -ge 3 ] && XBLK=1; echo "saver: extreme mode did not start" ;;
   esac
-  [ $L1 = 1 ] || { brakes_off; STAGE=0; }                    # ohne Extrem gilt Stufe 1 oder gar keine
+  [ $S1 = 1 ] || { brakes_off; STAGE=0; }                    # ohne Extrem gilt Stufe 1 oder gar keine
 }
 
 saver_step() {      # <messrunde 0|1> – Einstellungen, Wunsch und Stufe anwenden; setzt STAGE und XST
-  local on want
+  local on want auto
   on=$(rd "$PS/usb/online"); [ "$on" = 1 ] || on=0
   [ "$1" = 1 ] && saver_count
   # Abgesteckt: sofort wieder schaltbar. Sonst liefe ein Tipp gleich nach dem Abstecken bis zur nächsten Messung ins Leere.
   [ $on = 1 ] || LATCH=0
   if [ -e "$AKKU_MODDIR/disable" ] || [ -e "$AKKU_MODDIR/remove" ]; then
-    MAN=0; want=0                      # Modul abgeschaltet oder zum Entfernen vorgemerkt: bis zum Neustart keine Stufe mehr
+    MAN=0; hand_off; want=0            # Modul abgeschaltet oder zum Entfernen vorgemerkt: bis zum Neustart keine Stufe mehr
     # Bestätigt Googles App das Ende nicht mehr vor dem Neustart, räumt danach ein Skript auf (hier wieder gelöscht, wenn alles frei ist)
     if saver_dirty && [ ! -e "$SAVER_CLEAN" ]; then cleanup_write "$DIR"; fi
   else
@@ -254,13 +293,16 @@ saver_step() {      # <messrunde 0|1> – Einstellungen, Wunsch und Stufe anwend
       fi
       [ $XBLK = 2 ] && XST=app_missing
     fi
-    if [ $STAGE = 0 ]; then LPSEEN=0; else saver_user $on; fi
-    saver_request $on
+    # Zuerst die Schwellen: Was ein „aus“ des Nutzers bedeutet, hängt davon ab, ob die Automatik gerade etwas verlangt
+    auto=$(( L1 | L2 ))
     if [ "$SV_ON" = 1 ] && [ -n "$SPCT" ]; then L1=$(hyst $L1 "$SPCT" "$SV_PCT"); else L1=0; fi
     if [ "$EX_ON" = 1 ] && [ -n "$SPCT" ]; then L2=$(hyst $L2 "$SPCT" "$EX_PCT"); else L2=0; fi
-    [ $LATCH = 1 ] && { L1=0; L2=0; }
-    want=$(saver_want $LATCH $MAN "$HOLD" "$XOFF" $L1 $L2)
-    if [ "$want" = 2 ] && { [ $XST = unsupported ] || [ $XBLK != 0 ]; }; then MAN=0; want=$L1; fi
+    if [ $LATCH = 1 ]; then L1=0; L2=0; AUTO=0; else AUTO=$(( auto | L1 | L2 )); fi
+    if [ $STAGE = 0 ]; then LPSEEN=0; else saver_user $on; fi
+    hand_request $on; saver_request $on
+    S1=$(( L1 | SMAN ))
+    want=$(saver_want $LATCH $MAN "$HOLD" "$XOFF" $S1 $L2)
+    if [ "$want" = 2 ] && { [ $XST = unsupported ] || [ $XBLK != 0 ]; }; then MAN=0; want=$S1; fi
     [ $BAD -ge 5 ] && want=0           # keine Messwerte mehr: weder Laden noch Schwelle erkennbar
   fi
   [ "$want" = 2 ] || XRUN=0
@@ -289,10 +331,10 @@ saver_step() {      # <messrunde 0|1> – Einstellungen, Wunsch und Stufe anwend
 }
 
 saver_update() {    # <messrunde 0|1> – Sparschritt; meldet der App sofort, wenn sich etwas geändert hat oder ein Wunsch kam
-  local old="$STAGE $XST" rl=$RL
+  local old="$STAGE $XST" rl="$RL $SRL"
   XNOTE=0; saver_step "$1"
   # Eine Warnung aus diesem Durchlauf bleibt bis zur nächsten Messung stehen, außer die App wartet auf die Antwort zu einem Wunsch
-  if [ "$RL" != "$rl" ] || { [ "$STAGE $XST" != "$old" ] && [ $WARNT = 0 ]; }; then notify "$NPCT" "$NMV" "$CABLE" "$LIM"; fi
+  if [ "$RL $SRL" != "$rl" ] || { [ "$STAGE $XST" != "$old" ] && [ $WARNT = 0 ]; }; then notify "$NPCT" "$NMV" "$CABLE" "$LIM"; fi
   [ $XNOTE = 0 ] || notice extreme_app_missing "$NPCT" "$NMV"
 }
 

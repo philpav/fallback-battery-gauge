@@ -45,7 +45,7 @@ Die beiden Schalter für „jetzt“ stehen direkt untereinander am Anfang des S
 ```
 Energiesparmodus jetzt        [ ]
 Extrem-Modus jetzt            [ ]
-Gilt sofort und bei jedem Ladestand, bis du ihn ausschaltest oder das Handy lädt.
+Gilt sofort und bei jedem Ladestand, bis du den Modus ausschaltest oder das Handy lädt.
 ─────────────────────────────────
 Energiesparmodus automatisch  [x]
 Energiesparmodus ab           40 %
