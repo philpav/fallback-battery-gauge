@@ -35,6 +35,9 @@ Der Extrem-Modus lässt sich seit Version 9 jederzeit von Hand einschalten, der 
 - **Aus heißt aus:** Auch Androids Energiesparmodus geht aus und kommt nach dem Laden nicht wieder, selbst wenn ihn der Nutzer vorher mit Androids Kachel eingeschaltet hatte. Ausschalten geht immer, auch am Kabel.
 - **Automatik:** Ausschalten hält sie bis zum nächsten Laden an, aber nur, wenn sie den Modus sonst sofort wieder einschalten würde. Wer ihn bei 60 % ausschaltet, bekommt ihn bei 40 % trotzdem von selbst.
   - Dieselbe Regel gilt jetzt für Androids eigenen Schalter. Bis Version 9 hielt er die Automatik in jeder Stufe an.
+  - **Ergänzt nach der Durchsicht (29.12.):** Die Pause überdauert kein Laden, das das Modul nicht sehen kann (kabellos, bei ausgeschaltetem Handy). Sie endet auch, wenn der Stand 20 Punkte über sein Tief seit dem Ausschalten steigt oder 10 Punkte über allen eingeschalteten Schwellen liegt. Für „Extrem von Hand aus“ gilt nur die erste Regel.
+  - Stellt der Nutzer eine Automatik um, endet die Pause für sie sofort, für die andere nicht. Der neue Stand zählt von vorn.
+  - Was von Hand eingeschaltet ist, endet nur, wenn das Modul das Laden sieht. Im Zweifel wird gespart.
 - **Ein nach einer solchen Pause:** Die Pause endet. War auch der Extrem-Modus an der Reihe, bleibt der bis zum nächsten Laden aus, denn gewünscht war nur der Energiesparmodus.
 - **Mit dem Extrem-Modus:** Der enthält ihn. Solange er läuft, steht der Schalter auf „ein“, ist gesperrt und sagt „Im Extrem-Modus enthalten“. Danach gilt der Energiesparmodus weiter, wenn er von Hand eingeschaltet war oder die Schwelle ihn verlangt.
 
@@ -59,7 +62,7 @@ Energiesparmodus ab           40 %
 ## Protokoll
 
 - `settings.conf`: `saver_request` (0 oder 1) und `saver_request_id` (Unix-Sekunden, immer größer als die letzte Nummer), wie beim Extrem-Modus.
-- `saver.state`: `hand=1`, solange er von Hand eingeschaltet ist, und `sreq`, der zuletzt bearbeitete Wunsch. Beides sind keine Änderungen am Gerät. Ältere Versionen überlesen sie.
+- `saver.state`: `hand=1`, solange er von Hand eingeschaltet ist, `sreq`, der zuletzt bearbeitete Wunsch, und `low`, der tiefste Stand seit dem Ausschalten. `hold=2` heißt: Nur die Automatik des Energiesparmodus wartet noch. Das sind keine Änderungen am Gerät. Ältere Versionen überlesen sie.
 - Der Status an die App bleibt gleich. Ein Modul der Version 9 kennt den Wunsch nicht: Dann steht dort nach zehn Sekunden „Modul antwortet nicht“.
 
 ## Vor der Veröffentlichung am Gerät prüfen

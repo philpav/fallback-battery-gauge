@@ -20,7 +20,7 @@ runn() { AKKU_DIR="$T" GUARD_INTERVAL=1 sh "$T/guard.sh" none "$Q" "$DP" >/dev/n
 rstate() { echo "$(cat "$Q/restrict_chg" 2>/dev/null)/$(cat "$Q/restrict_cur" 2>/dev/null)"; }
 waitr() { i=0; while [ $i -lt 10 ] && [ "$(rstate)" != "$1" ]; do sleep 1; i=$((i+1)); done; }
 waitfor() { i=0; while [ $i -lt 10 ] && [ "$(cat "$N")" != "$1" ]; do sleep 1; i=$((i+1)); done; }
-waitend() { i=0; while [ $i -lt 10 ] && kill -0 "$1" 2>/dev/null; do sleep 1; i=$((i+1)); done; }
+waitend() { i=0; while [ $i -lt 20 ] && kill -0 "$1" 2>/dev/null; do sleep 1; i=$((i+1)); done; }
 # eine "laufende Anzeige": ein Prozess, dessen Kommandozeile akkuanzeige.sh enthält
 display() { sh "$T/akkuanzeige.sh" & D=$!; echo $D > "$DP"; }
 saver() { brakes_on 0; ex_on; }   # eine geltende Stufe 2: Bremsen und Extrem-Modus an, alles in der Zustandsdatei vermerkt

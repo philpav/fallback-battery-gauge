@@ -43,6 +43,7 @@ eq 0 "$(saver_want 1 1 0 0 1 1)" "want geladen schlägt alles"
 eq 2 "$(saver_want 0 1 0 0 0 0)" "want von Hand"
 eq 2 "$(saver_want 0 1 1 1 0 0)" "want von Hand schlägt Pause und Extrem-aus"
 eq 0 "$(saver_want 0 0 1 0 1 1)" "want Pause"
+eq 2 "$(saver_want 0 0 2 0 0 1)" "want Pause nur für den Energiesparmodus"
 eq 1 "$(saver_want 0 0 0 1 1 1)" "want Extrem aus, Sparen läuft weiter"
 eq 0 "$(saver_want 0 0 0 1 0 1)" "want Extrem aus, ohne Sparen"
 # req_new <id> <letzte> <jetzt>

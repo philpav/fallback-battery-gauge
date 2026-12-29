@@ -36,6 +36,7 @@ hyst() {          # <aktiv 0|1> <angezeigte %> <schwelle> -> 0|1: ein bei <= Sch
 }
 
 saver_want() {    # <geladen> <von_hand> <pause> <extrem_aus> <schwelle 1 aktiv> <schwelle 2 aktiv> -> Stufe 0|1|2
+  # Bei Pause 1 warten beide Automatiken. Bei 2 wartet nur die des Energiesparmodus, dann ist <schwelle 1 aktiv> schon 0.
   if [ "$1" = 1 ]; then echo 0
   elif [ "$2" = 1 ]; then echo 2
   elif [ "$3" = 1 ]; then echo 0
@@ -51,8 +52,8 @@ req_new() {       # <nummer> <zuletzt bearbeitet> <jetzt> – Exit 0 nur für ei
 
 # --- Zustandsdatei: eine Zeile je Schlüssel. Offene Änderungen: low_power, cpu, timeout, extreme, sticky_level und
 #     exempt (Apps ohne ihre Ausnahme von der Akku-Optimierung, mit Komma getrennt).
-#     Keine Änderungen am Gerät: hold (Pause), xoff (Extrem aus), hand (Energiesparmodus von Hand ein), req und sreq (letzter
-#     Wunsch zu Extrem und zum Energiesparmodus), seen (Bremsen schon einmal gesetzt).
+#     Keine Änderungen am Gerät: hold (Pause), xoff (Extrem aus), low (tiefster Stand seither), hand (Energiesparmodus von Hand
+#     ein), req und sreq (letzter Wunsch zu Extrem und zum Energiesparmodus), seen (Bremsen schon einmal gesetzt).
 
 #     Misslingt das Schreiben (Speicher voll), bleibt die Datei, wie sie war: Ohne Notiz nähme niemand mehr etwas zurück.
 

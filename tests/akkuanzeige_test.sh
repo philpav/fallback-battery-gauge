@@ -6,12 +6,20 @@
 # Benachrichtigung. Ohne Angabe laufen alle Gruppen außer "app".
 SRC="$(cd "${AKKU_DIR:-/data/local/tmp/akkuanzeige}" && pwd)"
 LIVE=/data/local/tmp/akkuanzeige
-ALL="lesen android leer melden grenze waechter stock schalter ohne strom1 strom2 strom3 strom4 sparen weck hand laden ausnahme ende haengt uhr ordner aussen warnung start mitten1 mitten2 mitten3 akku1 akku2 akku3 akku4 jetzt1 jetzt2 jetzt3 jetzt4 jetzt5 jetzt6"
+# Die langen zuerst, dann ist am Ende keine allein übrig
+ALL="ausnahme pause8 mitten1 sparen laden hand ende strom2 mitten2 pause9 jetzt3 jetzt4 mitten3 jetzt6 akku2 akku1 jetzt5 strom3 jetzt2 jetzt7 haengt \
+  schalter aussen strom1 jetzt1 pause1 pause3 pause2 leer android pause4 pause10 melden akku3 strom4 pause6 weck warnung pause7 pause5 ordner \
+  stock grenze akku4 uhr ohne start waechter lesen"
 
 if [ "${1:-}" != --gruppe ]; then
   [ $# = 0 ] && set -- $ALL
   B="${TMPDIR:-/data/local/tmp}/anzeigetest.$$"; mkdir -p "$B" || { echo "FAIL Vorbereitung"; exit 1; }
-  for g in "$@"; do AKKU_DIR="$SRC" sh "$0" --gruppe "$g" "$B/$g" > "$B/$g.out" 2>&1 & done
+  # Höchstens so viele gleichzeitig: Mit allen auf einmal war das Handy am 29.12. so langsam, dass Fristen platzten
+  n=0; : > "$B/fertig"
+  for g in "$@"; do
+    while [ $(( n - $(grep -c '' "$B/fertig") )) -ge 24 ]; do sleep 0.2; done
+    { AKKU_DIR="$SRC" sh "$0" --gruppe "$g" "$B/$g" > "$B/$g.out" 2>&1; echo "$g" >> "$B/fertig"; } & n=$(( n + 1 ))
+  done
   wait
   pass=0; fail=0
   for g in "$@"; do
@@ -75,7 +83,7 @@ cnt()  { grep -c -- "$1" "$2" 2>/dev/null; }
 run() { INTERVAL="$2" timeout "$1" sh "$DIR/akkuanzeige.sh" --sysroot "$F" > "$OUT" 2>&1; }                          # <sekunden> <takt>
 bg()  { INTERVAL="$1" sh "$DIR/akkuanzeige.sh" --sysroot "$F" > "$OUT" 2>&1 & BG=$!; }                               # <takt>
 halt() {  # Anzeige und Wächter dieser Gruppe beenden
-  [ -n "$BG" ] && { kill "$BG" 2>/dev/null; bis 8 weg "$BG" || kill -9 "$BG" 2>/dev/null; }
+  [ -n "$BG" ] && { kill "$BG" 2>/dev/null; bis 20 weg "$BG" || kill -9 "$BG" 2>/dev/null; }
   BG=""; beende "$DIR/guard.sh"; rm -f "$PIDF" "$PIDF.guard" "$PIDF.hb"
 }
 # Bedingungen für bis(): warten, bis es so weit ist, statt fester Pausen (läuft auch unter Last zuverlässig)
@@ -398,7 +406,7 @@ t_laden() {
   # v12) schwaches Kabel: 200 mA netto zählen nicht -> die Stufe bleibt; zweimal 400 mA in Folge -> normal
   mkfake 3680000 4200000; conf 'saver_enabled=1\nsaver_pct=20\n'; bg 1; bis 10 ist "$STUFE1"; kabel 900000 -200000; noch 4
   [ "$(cpu) $(sv system.screen_off_timeout)" = "$CPU_SAVE 30000" ] && ok || bad "v12: schwaches Kabel hat die Stufe beendet [$(zustand)]"
-  strom 1100000 -400000; bis 10 ist "$NORMAL" && ok || bad "v12: 400 mA netto beenden die Stufe nicht [$(zustand)]"
+  strom 1100000 -400000; bis 20 ist "$NORMAL" && ok || bad "v12: 400 mA netto beenden die Stufe nicht [$(zustand)]"
   [ "$(sv global.low_power_sticky)" = 0 ] && [ "$(sv global.low_power_sticky_auto_disable_level)" = null ] && ok || bad "v12: Android merkt sich den Energiesparmodus noch"
   # v12b) danach entlädt es am Kabel wieder: nach 5 Messungen gilt die Schwelle erneut, vorher nicht
   strom 300000 500000; noch 3; ist "$NORMAL" && ok || bad "v12b: zu früh wieder gespart [$(zustand)]"
@@ -446,7 +454,7 @@ t_ende() {
   # v9) fünf Fehlmessungen in Folge -> alles zurück (vier nicht)
   mkfake 3700000 4200000; conf 'saver_enabled=1\nsaver_pct=20\n'; bg 1; bis 10 ist "$STUFE1"; volt garbage; sleep 2
   ist "$STUFE1" && ok || bad "v9: eine einzelne Fehlmessung beendet die Stufe [$(zustand)]"
-  bis 15 ist "$NORMAL" && ok || bad "v9: nach fünf Fehlmessungen nicht zurück [$(zustand)]"; halt
+  bis 30 ist "$NORMAL" && ok || bad "v9: nach fünf Fehlmessungen nicht zurück [$(zustand)]"; halt
   # v14) sauber beendet (TERM) -> alles zurück; hart beendet (kill -9) -> der Wächter räumt auf
   mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 30; bis 10 ist "$STUFE2"; sleep 1; P=$BG; kill $P
   bis 10 weg $P && ok || bad "v14: TERM wirkt nicht während des Wartens"; ist "$NORMAL" && ok || bad "v14: nach TERM [$(zustand)]"; halt
@@ -525,7 +533,7 @@ t_mitten1() {
   mkfake 4000000 4200000; conf ''; fake_conf "$AKKU_SETTINGS"; P=$PATH; PATH="$FA/lesen:$PATH"; bg 1; PATH=$P; bis 10 messungen 1
   printf 'extreme_request=1\nextreme_request_id=%s\n' "$(( $(date +%s) + 20 ))" > "$FA/conf_neu"; echo 10 > "$FA/conf_user"
   bis 30 fehlt "$FA/conf_neu" && ok || bad "v25: Vorbedingung"
-  bis 8 ist "$STUFE2" && ok || bad "v25: aus dem Tipp auf ein wurde etwas anderes [$(zustand)] [$(cat "$OUT")]"; halt
+  bis 20 ist "$STUFE2" && ok || bad "v25: aus dem Tipp auf ein wurde etwas anderes [$(zustand)] [$(cat "$OUT")]"; halt
 }
 t_mitten2() {
   mitten 3 2
@@ -586,7 +594,7 @@ t_akku2() {
 t_akku3() {
   # v30d) Android speichert die zurückgegebene Ausnahme erst später -> die Kachel wartet nicht darauf, gemerkt bleibt sie aber so lange
   mkfake 4000000 4200000; fake_exempt $U; stufe2; noch 1; echo nie > "$FA/idle_spaet"; wunsch 0
-  bis 8 meldet "off ok" && ok || bad "v30d: Status [$(letzter)]"; noch 2
+  bis 20 meldet "off ok" && ok || bad "v30d: Status [$(letzter)]"; noch 2
   stand "$U|$U" && ok || bad "v30d: vor dem Speichern vergessen [$(liste)] gemerkt [$(gemerkt)]"
   sagt 'back to normal' || sagt 'could not undo' && bad "v30d: vor dem Speichern gemeldet [$(cat "$OUT")]" || ok
   fake_idle_save; noch 1; bis 10 vergessen && ok || bad "v30d: noch gemerkt [$(gemerkt)]"; noch 1
@@ -600,7 +608,7 @@ t_akku4() {
   # v30g) das Modul wird in Stufe 2 abgeschaltet, und Android hat die Ausnahme noch nicht gespeichert -> so lange bleibt das Skript für den
   #       nächsten Start liegen: Startet das Handy vorher neu, gibt es sie noch einmal zurück
   mkfake 4000000 4200000; fake_exempt $U; stufe2; noch 1; echo nie > "$FA/idle_spaet"; : > "$AKKU_MODDIR/disable"
-  bis 8 ist "$NORMAL"; noch 1; [ -x "$CLEAN" ] && stand "$U|$U" && ok || bad "v30g: [$(ls "$AKKU_SERVICED")] [$(liste)] gemerkt [$(gemerkt)]"
+  bis 20 ist "$NORMAL"; noch 1; [ -x "$CLEAN" ] && stand "$U|$U" && ok || bad "v30g: [$(ls "$AKKU_SERVICED")] [$(liste)] gemerkt [$(gemerkt)]"
   fake_idle_save; noch 1; bis 10 fehlt "$CLEAN" && vergessen && ok || bad "v30g: Skript bleibt liegen, gemerkt [$(gemerkt)]"; halt; rm -f "$AKKU_MODDIR/disable"
 }
 
@@ -609,8 +617,10 @@ WN=0; WS=0; WSN=0; WX=0; WXN=0
 tipp() { # <spar|extrem> <1 ein | 0 aus> [weitere einstellungen]
   local n; n=$(date +%s); [ "$n" -gt $WN ] || n=$(( WN + 1 )); WN=$n
   if [ "$1" = spar ]; then WS=$2; WSN=$n; else WX=$2; WXN=$n; fi
-  conf "${3:-}saver_request=$WS\nsaver_request_id=$WSN\nextreme_request=$WX\nextreme_request_id=$WXN\n"
+  stelle "${3:-}"
 }
+stelle() { conf "$1saver_request=$WS\nsaver_request_id=$WSN\nextreme_request=$WX\nextreme_request_id=$WXN\n"; }   # <einstellungen>, die Wünsche bleiben
+frisch() { mkfake "$1" 4200000; WS=0; WSN=0; WX=0; WXN=0; conf "$2"; }                                                # <vbat_uV> <einstellungen>
 an() { # <name> <takt> [einstellungen] – Anzeige starten und den Energiesparmodus von Hand einschalten: Er muss gleich gelten
   WX=0; WXN=0; bg "$2"; bis 10 messungen 1; sleep 1; tipp spar 1 "${3:-}"; bis 10 ist "$STUFE1" && ok || bad "$1: von Hand ein [$(zustand)]"
 }
@@ -681,6 +691,95 @@ t_jetzt6() {
   mkfake 4000000 4200000; conf ''; an v31k 1; rm -f "$AKKU_SETTINGS"; bis 10 ist "$NORMAL" && ok || bad "v31k: läuft ohne App weiter [$(zustand)]"; halt
   mkfake 4000000 4200000; conf ''; an v31k 1; : > "$AKKU_MODDIR/disable"; bis 10 ist "$NORMAL" && ok || bad "v31k: Modul abgeschaltet [$(zustand)]"
   rm -f "$AKKU_MODDIR/disable"; noch 3; ist "$NORMAL" && ok || bad "v31k: von selbst wieder an [$(zustand)]"; halt
+}
+
+t_jetzt7() {
+  # v31m) Androids Kachel war zuerst an, die Automatik kam dazu, dann ein Kabel ohne Strom: aus gilt auch nach dem Abstecken
+  mkfake 3740000 4200000; conf "$A1"; cmd power set-mode 1; bg 1; bis 10 messungen 2; volt 3700000; bis 30 ist "$STUFE1" && ok || bad "v31m: Vorbedingung [$(zustand)]"
+  kabel -17000 300000; noch 3; tipp spar 0 "$A1"; bis 10 ist "$NORMAL" && ok || bad "v31m: am Kabel nicht aus [$(zustand)]"; abstecken; noch 2
+  ist "$NORMAL" && ok || bad "v31m: Androids Energiesparmodus kommt nach dem Abstecken zurück [$(zustand)]"; halt
+  # v31n) von Hand ein, dann kommt ein Akku hinein, den Android lesen kann -> das Modul beendet sich und schaltet ihn auch beim nächsten Start nicht ein
+  mkfake 4180000 4200000; conf ''; an v31n 1; halt; echo 4170000 > "$F/class/power_supply/battery/voltage_now"; run 30 1
+  sagt 'battery readable again' && ist "$NORMAL" && ok || bad "v31n: [$(cat "$OUT")] [$(zustand)]"
+  : > "$C"; run 30 1; sagt 'battery readable again' && ! hat '^cmd power set-mode 1' && ok || bad "v31n: schaltet ihn bei jedem Start kurz ein [$(cat "$OUT")]"
+}
+
+# Wann endet eine Pause (v10)? Nach dem Ausschalten durch den Nutzer wartet die Automatik. Sie darf aber nicht über das nächste Laden
+# hinaus stumm bleiben, auch wenn das Modul es nicht gesehen hat. Bei 300 mA zeigt das Handy hier:
+P10=3680000; P15=3700000; P20=3720000; P25=3740000; P35=3787000; P40=3806000; P80=4180000
+A3='saver_enabled=1\nsaver_pct=20\nextreme_enabled=1\nextreme_pct=50\n'
+prozent() { bis 30 zeigt "--ei pct $1 "; }
+pause_bei() { # <name> <vbat_uV> <einstellungen> – Die Automatik spart, der Nutzer schaltet mit Androids Schalter alles aus
+  frisch "$2" "$3"; bg 1; bis 15 sagt 'saver: stage'; noch 2; cmd power set-mode 0; bis 10 ist "$NORMAL"; noch 2
+  ist "$NORMAL" && sagt 'pausing until charged' && ok || bad "$1: Vorbedingung [$(zustand)] [$(cat "$OUT")]"
+}
+extrem_aus_bei_10() { # <name> – beide Automatiken sparen, der Nutzer schaltet nur den Extrem-Modus aus
+  frisch $P10 "$A2"; bg 1; bis 15 ist "$STUFE2"; noch 1; tipp extrem 0 "$A2"; bis 10 ist "$STUFE1" && ok || bad "$1: Vorbedingung [$(zustand)]"; noch 1
+}
+t_pause1() {
+  # v32) bei ausgeschaltetem Handy geladen -> die Automatik spart beim nächsten Mal wieder
+  pause_bei v32 $P15 "$A1"; halt; volt $P80; bg 1; noch 2; ist "$NORMAL" && ok || bad "v32: bei 80 % [$(zustand)]"
+  volt $P15; bis 30 ist "$STUFE1" && ok || bad "v32: nach dem Laden bei ausgeschaltetem Handy stumm [$(zustand)]"; halt
+}
+t_pause2() {
+  # v32b) kabellos geladen, ohne Neustart und nur um 15 Punkte: Bei 35 % wäre auch die Stufe selbst zu Ende, also ist es die Pause
+  pause_bei v32b $P20 "$A1"; volt $P35; prozent 35 && ok || bad "v32b: Anzeige [$(letzte)]"
+  volt $P15; bis 30 ist "$STUFE1" && ok || bad "v32b: nach dem kabellosen Laden stumm [$(zustand)]"; halt
+}
+t_pause3() {
+  # v32c) Schwelle 50 %, bei 40 % ausgeschaltet, auf 15 % gefallen, dann nur auf 40 % geladen -> sie spart gleich weiter, wie nach dem
+  #       Abstecken. Eine neue Pause danach gilt wieder: Der alte Tiefststand zählt nicht mehr.
+  A5='saver_enabled=1\nsaver_pct=50\n'
+  pause_bei v32c $P40 "$A5"; volt $P15; prozent 15; halt; volt $P40; bg 1; bis 20 ist "$STUFE1" && ok || bad "v32c: von 15 auf 40 % geladen, trotzdem stumm [$(zustand)]"
+  noch 1; cmd power set-mode 0; bis 10 ist "$NORMAL"; noch 3; ist "$NORMAL" && ok || bad "v32c: die nächste Pause hält nicht [$(zustand)] [$(cat "$OUT")]"; halt
+}
+t_pause4() {
+  # v32d) nicht geladen, nur erholt (15 -> 25 %, die Schwelle ist 20) und neu gestartet -> die Pause gilt weiter
+  pause_bei v32d $P15 "$A1"; halt; volt $P25; bg 1; prozent 25 && ok || bad "v32d: Anzeige [$(letzte)]"; noch 2
+  volt $P15; prozent 15; noch 2; ist "$NORMAL" && ok || bad "v32d: die Pause endete ohne Laden [$(zustand)]"; halt
+}
+t_pause5() {
+  # v33) in der Pause einen niedrigeren Stand gewählt -> nicht sofort, aber dort spart er
+  pause_bei v33 $P15 "$A1"; stelle 'saver_enabled=1\nsaver_pct=10\n'; noch 3; ist "$NORMAL" && ok || bad "v33: spart über dem neuen Stand [$(zustand)]"
+  volt $P10; bis 30 ist "$STUFE1" && ok || bad "v33: am neu gewählten Stand stumm [$(zustand)]"; halt
+}
+t_pause6() {
+  # v33b) beide Automatiken. Die eine auszuschalten bringt nicht die andere in Gang. Wieder ein: Für sie ist die Pause vorbei, für die andere nicht.
+  pause_bei v33b $P10 "$A2"; stelle 'saver_enabled=0\nsaver_pct=20\nextreme_enabled=1\nextreme_pct=10\n'; noch 3
+  ist "$NORMAL" && ok || bad "v33b: Energiesparmodus-Automatik aus, und der Extrem-Modus springt an [$(zustand)]"
+  stelle "$A2"; bis 10 ist "$STUFE1" && ok || bad "v33b: wieder eingeschaltet, trotzdem stumm [$(zustand)]"; noch 3
+  ist "$STUFE1" && ok || bad "v33b: der Extrem-Modus kam ungefragt dazu [$(zustand)]"; halt
+}
+t_pause7() {
+  # v33c) dasselbe umgekehrt
+  pause_bei v33c $P10 "$A2"; stelle "${A1}extreme_enabled=1\nextreme_pct=5\n"; noch 3
+  ist "$NORMAL" && ok || bad "v33c: spart über dem neuen Stand [$(zustand)]"
+  stelle "${A1}extreme_enabled=0\nextreme_pct=10\n"; noch 2; ist "$NORMAL" && ok || bad "v33c: Extrem-Automatik aus, und der Energiesparmodus springt an [$(zustand)]"
+  stelle "$A2"; bis 10 ist "$STUFE2" && ok || bad "v33c: neu gewählt, trotzdem stumm [$(zustand)]"; halt
+}
+t_pause8() {
+  # v34) Extrem von Hand aus und gleich danach das Handy ausgeschaltet und geladen -> die Extrem-Automatik gilt beim nächsten Mal wieder
+  extrem_aus_bei_10 v34; halt; volt $P80; bg 1; noch 2; volt $P10
+  bis 30 ist "$STUFE2" && ok || bad "v34: nach dem Laden bei ausgeschaltetem Handy stumm [$(zustand)]"; halt
+  # v34b) nur erholt (10 -> 25 %) -> Extrem bleibt aus. Neu eingeschaltet, gilt seine Automatik wieder.
+  extrem_aus_bei_10 v34b; volt $P25; prozent 25; noch 1; volt $P10; prozent 10; noch 2; ist "$STUFE1" && ok || bad "v34b: Extrem kam ohne Laden zurück [$(zustand)]"
+  stelle "${A1}extreme_enabled=0\nextreme_pct=10\n"; noch 2; stelle "$A2"; bis 10 ist "$STUFE2" && ok || bad "v34b: neu eingeschaltet, trotzdem stumm [$(zustand)]"; halt
+}
+t_pause9() {
+  # v35) Extrem ginge ab 50 % von selbst, ist aber von Hand aus oder fehlt auf dem Gerät. Bei 40 % den Energiesparmodus ein und wieder aus:
+  #      Dafür war keine Automatik an der Reihe, also spart sie bei 20 % trotzdem.
+  frisch $P40 "$A3"; bg 1; bis 15 ist "$STUFE2"; noch 1; tipp extrem 0 "$A3"; bis 10 ist "$NORMAL" && ok || bad "v35: Vorbedingung [$(zustand)]"; noch 2
+  tipp spar 1 "$A3"; bis 10 ist "$STUFE1"; noch 2; tipp spar 0 "$A3"; bis 10 ist "$NORMAL"; noch 1
+  volt $P15; bis 30 ist "$STUFE1" && ok || bad "v35: die Automatik ist stumm, Extrem war von Hand aus [$(zustand)]"; halt
+  frisch $P40 "$A3"; : > "$FA/no_fl"; bg 1; bis 10 messungen 3; tipp spar 1 "$A3"; bis 10 ist "$STUFE1"; noch 2; tipp spar 0 "$A3"; bis 10 ist "$NORMAL"; noch 1
+  volt $P15; bis 30 ist "$STUFE1" && ok || bad "v35: die Automatik ist stumm, Extrem gibt es hier nicht [$(zustand)]"; halt
+}
+
+t_pause10() {
+  # v32e) Die Automatik spart seit 20 %, der Stand ist auf 25 % gestiegen. Dort läuft sie noch, also pausiert Ausschalten sie auch dort.
+  frisch $P15 "$A1"; bg 1; bis 15 ist "$STUFE1"; volt $P25; prozent 25; noch 1; ist "$STUFE1" && ok || bad "v32e: Vorbedingung [$(zustand)]"
+  tipp spar 0 "$A1"; bis 10 ist "$NORMAL" && ok || bad "v32e: nicht aus [$(zustand)]"; noch 3; ist "$NORMAL" && ok || bad "v32e: kommt gleich wieder [$(zustand)]"
+  volt $P15; prozent 15; noch 2; ist "$NORMAL" && ok || bad "v32e: die Pause hält nicht [$(zustand)]"; halt
 }
 
 t_app() {

@@ -112,18 +112,22 @@ LFAIL=0; INEFF=0; PFAIL=0; NOTED=0
 
 # --- Sparstufen (v9). STAGE = geltende Stufe 0|1|2, XST = Extrem-Modus auf diesem Gerät ok|unsupported|app_missing.
 # L1/L2 = Schwelle 1/2 unterschritten (mit Abstand beim Verlassen), LATCH = am Kabel spürbar geladen, CC/DISC/BAD = Zähler der
-# Messrunden, MAN = Extrem von Hand ein. Bis zum nächsten Laden und über einen Neustart hinaus: HOLD = Pause (der Nutzer hat
-# den Energiesparmodus ausgeschaltet), XOFF = Extrem von Hand aus. XRUN = Extrem läuft (bestätigt), XBLK = es geht gerade
+# Messrunden, MAN = Extrem von Hand ein. Über einen Neustart hinaus, bis wieder geladen wurde (gesehen oder am Stand erkannt, siehe
+# pause_check): HOLD = Pause, der Nutzer hat den Energiesparmodus ausgeschaltet (1 = beide Automatiken warten, 2 = nur die des
+# Energiesparmodus), XOFF = Extrem von Hand aus. LOW = tiefster Stand seither, SSET/XSET = Automatik beider Stufen, wie sie im
+# letzten Durchlauf eingestellt war. XRUN = Extrem läuft (bestätigt), XBLK = es geht gerade
 # nicht (1 Fehler, 2 die eigene App fehlt in Googles Liste). XSEEN = der Modus, den Googles App nach dem Einschalten nennt.
 # XNOTE = der Hinweis auf die fehlende App steht an, XNOTED = er ging seit dem letzten Laden oder Wunsch schon hinaus.
 # LPSEEN = Androids Energiesparmodus war in dieser Stufe ohne Kabel schon an.
 # v10: SMAN = Energiesparmodus von Hand ein. Er gilt bis zum nächsten Laden und wie Androids eigener über einen Neustart hinaus;
 # Extrem von Hand endet dagegen mit der Anzeige, weil es Apps pausiert. S1 = Stufe 1 ist gewünscht (Schwelle oder von Hand),
-# AUTO = die Automatik verlangt gerade eine Stufe, RL/SRL = Nummer des letzten Wunsches zu Extrem/zum Energiesparmodus.
+# AUTO = die Automatik verlangt gerade eine Stufe (AW = in diesem Durchlauf, ohne den davor), RL/SRL = Nummer des letzten Wunsches
+# zu Extrem/zum Energiesparmodus.
 STAGE=0; XST=ok; L1=0; L2=0; LATCH=0; CC=0; DISC=0; BAD=0; MAN=0; XRUN=0; XSEEN=""; XBLK=0; XFAIL=0; XNOTED=0; XN=0
 LPSEEN=0; LASTON=0; SPCT=""; IPID=""; WAKE=0; XNOTE=0
 HOLD=$(st_get hold); HOLD=${HOLD:-0}; XOFF=$(st_get xoff); XOFF=${XOFF:-0}; RL=$(st_get req); RL=${RL:-0}
-S1=0; AUTO=0; SRL=$(st_get sreq); SRL=${SRL:-0}; SMAN=0; [ "$(st_get hand)" = 1 ] && SMAN=1
+S1=0; AUTO=0; AW=0; SRL=$(st_get sreq); SRL=${SRL:-0}; SMAN=0; [ "$(st_get hand)" = 1 ] && SMAN=1
+LOW=$(st_get low); is_num "$LOW" || LOW=""; SSET=""; XSET=""
 
 read_settings() {   # Einstellungen der App (jede Runde und nach jedem Weckruf neu, Ungültiges = Standard)
   local c
@@ -167,6 +171,40 @@ pause_auto() {      # Der Nutzer hat ausgeschaltet: Verlangt die Automatik gerad
   HOLD=1; st_put hold 1
 }
 
+pause_check() {     # Ist die Pause vorbei, ohne dass Laden zu sehen war? Kabellos oder bei ausgeschaltetem Handy sieht es das Modul nicht, und
+  # die Automatik bliebe sonst bis zum übernächsten Laden stumm. Es zählt der Stand: Ohne Kabel stieg er in 154 Stunden nie um mehr als
+  # 5 Punkte über sein Tief (13.–29.12.). Von Hand Eingeschaltetes endet nicht so: Im Zweifel wird gespart.
+  [ -n "$SPCT" ] || return
+  if [ "$HOLD$XOFF" != 00 ]; then
+    if [ -z "$LOW" ] || [ "$SPCT" -lt "$LOW" ]; then LOW=$SPCT; st_put low "$LOW"; fi
+    if [ "$SPCT" -ge $(( LOW + 20 )) ]; then
+      HOLD=0; XOFF=0; st_del hold; st_del xoff; echo "saver: charged from $LOW to $SPCT %, pause is over"
+    elif [ "$HOLD" != 0 ] && ! auto_near; then
+      HOLD=0; st_del hold; echo "saver: pause is over at $SPCT %"
+    fi
+  fi
+  if [ "$HOLD$XOFF" = 00 ] && [ -n "$LOW" ]; then LOW=""; st_del low; fi
+}
+auto_near() {       # Exit 1 so weit über allen eingeschalteten Schwellen, dass auch eine laufende Stufe von selbst endet
+  { [ "$SV_ON" = 1 ] && [ "$(hyst 1 "$SPCT" "$SV_PCT")" = 1 ]; } || { [ "$EX_ON" = 1 ] && [ "$(hyst 1 "$SPCT" "$EX_PCT")" = 1 ]; }
+}
+
+pause_saver_off() { # Die Pause endet für den Energiesparmodus. Galt sie auch dem Extrem-Modus, kommt der nicht ungefragt dazu.
+  [ "$HOLD" != 0 ] || return
+  [ "$HOLD" = 2 ] || [ $L2 = 0 ] || { XOFF=1; st_put xoff 1; }
+  HOLD=0; st_del hold
+}
+
+auto_changed() {    # Stellt der Nutzer eine Automatik um, ist für sie die Pause vorbei, und ihr Stand zählt von vorn. Für die andere gilt sie weiter.
+  local s="$SV_ON $SV_PCT" x="$EX_ON $EX_PCT"
+  if [ "$s" != "${SSET:-$s}" ] && [ "$HOLD" != 0 ]; then pause_saver_off; L1=0; fi
+  if [ "$x" != "${XSET:-$x}" ] && [ "$HOLD$XOFF" != 00 ]; then
+    XOFF=0; st_del xoff; L2=0
+    [ "$HOLD" != 1 ] || { HOLD=2; st_put hold 2; }
+  fi
+  SSET=$s; XSET=$x
+}
+
 hand_request() {    # <usb_online> – ein neuer Wunsch zum Energiesparmodus aus der App
   local new=0
   [ -f "$SETTINGS" ] || hand_off        # App entfernt oder ihr Speicher geleert, siehe saver_request
@@ -176,18 +214,13 @@ hand_request() {    # <usb_online> – ein neuer Wunsch zum Energiesparmodus aus
   [ $new = 1 ] || return 0
   if [ "$SRQ" = 1 ]; then
     [ "$1" = 1 ] && return 0          # am Kabel lässt Android ihn nicht zu
-    SMAN=1; st_put hand 1; echo "saver: battery saver requested"
-    if [ "$HOLD" = 1 ]; then
-      HOLD=0; st_del hold
-      # Die Pause galt auch dem Extrem-Modus. Gewünscht ist nur der Energiesparmodus, also bringt die Automatik Extrem nicht dazu.
-      [ $L2 = 0 ] || { XOFF=1; st_put xoff 1; }
-    fi
+    SMAN=1; st_put hand 1; pause_saver_off; echo "saver: battery saver requested"
   else
     hand_off; pause_auto; echo "saver: battery saver turned off in the app"
   fi
   # Von nun an gehört Androids Energiesparmodus dem Modul, auch wenn ihn der Nutzer mit Androids Kachel eingeschaltet hatte: Aus
-  # heißt aus, und nach dem Laden kommt er nicht zurück.
-  [ "$(lp_get)" != 1 ] || st_put low_power 1
+  # heißt aus, und nach dem Laden kommt er nicht zurück. Am Kabel ist er schon aus, aber Android hat ihn sich gemerkt.
+  if [ "$(lp_get)" = 1 ] || [ "$(q settings get global low_power_sticky)" = 1 ]; then st_put low_power 1; fi
 }
 
 saver_request() {   # <usb_online> – ein neuer Wunsch zum Extrem-Modus aus der App oder der Kachel
@@ -294,13 +327,17 @@ saver_step() {      # <messrunde 0|1> – Einstellungen, Wunsch und Stufe anwend
       [ $XBLK = 2 ] && XST=app_missing
     fi
     # Zuerst die Schwellen: Was ein „aus“ des Nutzers bedeutet, hängt davon ab, ob die Automatik gerade etwas verlangt
-    auto=$(( L1 | L2 ))
+    auto_changed; auto=$AW
     if [ "$SV_ON" = 1 ] && [ -n "$SPCT" ]; then L1=$(hyst $L1 "$SPCT" "$SV_PCT"); else L1=0; fi
     if [ "$EX_ON" = 1 ] && [ -n "$SPCT" ]; then L2=$(hyst $L2 "$SPCT" "$EX_PCT"); else L2=0; fi
-    if [ $LATCH = 1 ]; then L1=0; L2=0; AUTO=0; else AUTO=$(( auto | L1 | L2 )); fi
+    [ $LATCH = 0 ] || { L1=0; L2=0; auto=0; }
+    # Extrem zählt nur mit, wenn es auch liefe
+    AW=$L1; if [ $L2 = 1 ] && [ $XST = ok ] && [ $XBLK = 0 ] && [ "$XOFF" != 1 ]; then AW=1; fi
+    AUTO=$(( auto | AW ))
     if [ $STAGE = 0 ]; then LPSEEN=0; else saver_user $on; fi
     hand_request $on; saver_request $on
-    S1=$(( L1 | SMAN ))
+    pause_check                        # auch gleich nach dem Ausschalten: Geht das Handy sofort danach aus, muss der Stand schon notiert sein
+    S1=$SMAN; if [ $L1 = 1 ] && [ "$HOLD" = 0 ]; then S1=1; fi
     want=$(saver_want $LATCH $MAN "$HOLD" "$XOFF" $S1 $L2)
     if [ "$want" = 2 ] && { [ $XST = unsupported ] || [ $XBLK != 0 ]; }; then MAN=0; want=$S1; fi
     [ $BAD -ge 5 ] && want=0           # keine Messwerte mehr: weder Laden noch Schwelle erkennbar
@@ -527,6 +564,7 @@ while :; do
   # Selbstabschaltung: Android meldet wieder dieselbe Spannung wie der PMIC (echte Werte)
   if [ $OK = 1 ] && really_readable "$AND_UV" "$V_MV"; then RETIRE=$(( RETIRE + 1 )); else RETIRE=0; fi
   if [ $RETIRE -ge 3 ]; then
+    hand_off                           # sonst schaltete ihn jeder spätere Start wieder für ein paar Messungen ein
     cancel
     echo "battery readable again: display stopped"; exit 0
   fi
