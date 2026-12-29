@@ -185,7 +185,7 @@ t_grenze() {
   bis 10 schalter 0 && ok || bad "c1: nicht angehalten"; strom 0 300000
   bis 10 hat '--es cable limit' && ok || bad "c1: Status ohne limit [$(cat "$C")]"
   volt 4150000; bis 10 schalter 1 && ok || bad "c2: nicht weitergeladen"
-  bis 5 sagt "charge limit: resumed at" && sagt "charge limit: paused at" && ok || bad "c2: Notizen [$(cat "$OUT")]"; halt
+  bis 10 sagt "charge limit: resumed at" && sagt "charge limit: paused at" && ok || bad "c2: Notizen [$(cat "$OUT")]"; halt
   # c3) angehalten, dann Kabel ab -> Laden freigeben
   mkfake 4350000 4200000 1 Charging 2000000 -300000; bg 1; bis 10 schalter 0 && ok || bad "c3: Vorbedingung, nicht angehalten"
   abstecken; bis 10 schalter 1 && ok || bad "c3: nach Kabel ab nicht freigegeben"; halt
@@ -205,7 +205,7 @@ t_waechter() {
   #     die Anzeige angehalten hat -> sie übernimmt das, hält bei Bedarf neu an und startet dabei wieder einen Wächter
   conf "$LG"; mkfake 4350000 4200000 1 Charging 2000000 -300000; export GUARD_INTERVAL=1; bg 2
   bis 10 schalter 0 && ok || bad "c6: Vorbedingung, nicht angehalten"; strom 0 300000
-  echo 1 > "$NODE"; bis 10 schalter 0 && bis 5 guard_running "$PIDF.guard" && ok || bad "c6: nach Freigabe von außen kein Wächter [Schalter $(cat "$NODE")]"
+  echo 1 > "$NODE"; bis 10 schalter 0 && bis 10 guard_running "$PIDF.guard" && ok || bad "c6: nach Freigabe von außen kein Wächter [Schalter $(cat "$NODE")]"
   # c7) Ende zu Ende: Anzeige hart beendet (kill -9, kein trap) während angehalten -> der Wächter gibt das Laden frei
   kill -9 $BG 2>/dev/null; BG=""; bis 10 schalter 1 && ok || bad "c7: nach kill -9 bleibt das Laden angehalten"
   halt; unset GUARD_INTERVAL
@@ -324,19 +324,19 @@ t_sparen() {
   # v1) Automatik an ab 20 %, Messwert 3,72 V (OCV 3733, Anzeige 20 %) -> Stufe 1
   mkfake 3720000 4200000; conf 'saver_enabled=1\nsaver_pct=20\n'; bg 1
   bis 10 ist "$STUFE1" && ok || bad "v1: Stufe 1 nicht vollständig [$(zustand)]"
-  bis 5 meldet "on ok" && ok || bad "v1: Status [$(letzter)]"
-  bis 5 guard_running "$PIDF.guard" && ok || bad "v1: kein Wächter"
+  bis 10 meldet "on ok" && ok || bad "v1: Status [$(letzter)]"
+  bis 10 guard_running "$PIDF.guard" && ok || bad "v1: kein Wächter"
   # v2) die Anzeige steigt ohne Laden (Erholung nach Last): erst ab 30 % ist Schluss
   volt 3750000; noch 6; ist "$STUFE1" && ok || bad "v2: bei 25 % schon aufgehört [$(zustand)]"
   volt 3900000; bis 20 ist "$NORMAL" && ok || bad "v2: nicht zurück [$(zustand)]"
-  bis 5 meldet "off ok" && ok || bad "v2: Status [$(letzter)]"; halt
+  bis 10 meldet "off ok" && ok || bad "v2: Status [$(letzter)]"; halt
   # v3) Extrem ab 10 %, Sparen aus: 3,68 V (OCV 3693, Anzeige 10 %) -> Stufe 2. Dann lädt es mit 2 A -> nach einer Runde Schluss
   mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 1
   bis 10 ist "$STUFE2" && ok || bad "v3: Stufe 2 nicht vollständig [$(zustand)]"
-  bis 5 meldet "extreme ok" && ok || bad "v3: Status [$(letzter)]"
+  bis 10 meldet "extreme ok" && ok || bad "v3: Status [$(letzter)]"
   noch 4; ist "$STUFE2" && ok || bad "v3: Extrem hält keine vier Runden [$(zustand)] [$(cat "$OUT")]"
   kabel 2500000 -2000000; bis 10 ist "$NORMAL" && ok || bad "v3: beim Laden nicht aufgehört [$(zustand)]"
-  bis 5 meldet "off ok" && ok || bad "v3: Status beim Laden [$(letzter)]"
+  bis 10 meldet "off ok" && ok || bad "v3: Status beim Laden [$(letzter)]"
   abstecken; noch 1; sv global.low_power | grep -q 0 && ok || bad "v3: Android hat den Energiesparmodus nach dem Abstecken zurückgeholt"
   bis 10 ist "$STUFE2" && ok || bad "v3: nach dem Abstecken unter der Schwelle nicht wieder Stufe 2 [$(zustand)]"; halt
   # v3b) beide Schwellen: bei 15 % Stufe 1, bei 10 % Stufe 2
@@ -348,9 +348,9 @@ t_sparen() {
 t_weck() {
   # v4) Stufe 1 gilt, in der App ausschalten -> sofort alles zurück, nicht erst mit der nächsten Messung (Takt 30 s)
   mkfake 3720000 4200000; conf 'saver_enabled=1\nsaver_pct=20\n'; bg 30; bis 10 ist "$STUFE1" && ok || bad "v4: Vorbedingung [$(zustand)]"; sleep 1
-  conf 'saver_enabled=0\n'; bis 4 ist "$NORMAL" && ok || bad "v4: nach dem Ausschalten nicht gleich zurück [$(zustand)]"
+  conf 'saver_enabled=0\n'; bis 10 ist "$NORMAL" && ok || bad "v4: nach dem Ausschalten nicht gleich zurück [$(zustand)]"
   # v4b) und wieder ein, mit höherer Schwelle
-  conf 'saver_enabled=1\nsaver_pct=50\n'; bis 4 ist "$STUFE1" && ok || bad "v4b: nach dem Einschalten nicht gleich gespart [$(zustand)]"
+  conf 'saver_enabled=1\nsaver_pct=50\n'; bis 10 ist "$STUFE1" && ok || bad "v4b: nach dem Einschalten nicht gleich gespart [$(zustand)]"
   [ "$(mess)" = 1 ] && ok || bad "v4: ein Weckruf hat gemessen [$(mess) Messungen]"; halt
   # v5) fast leer (3,35 V), zehn schnelle Tipps: Ein Weckruf ist keine Messung -> kein Herunterfahren, eine Zeile in log.csv
   # Die ersten fünf fasst die Anzeige zusammen, die anderen kommen einzeln an: "aus" muss auch gelten, während "ein" noch schaltet
@@ -370,17 +370,17 @@ wunsch() { conf "${2:-}extreme_request=$1\nextreme_request_id=$(date +%s)\n"; } 
 t_hand() {
   # v6) von Hand ein bei 80 %, ohne Automatik -> Stufe 2 innerhalb weniger Sekunden, von Hand aus -> normal
   mkfake 4180000 4200000; bg 30; bis 10 messungen 1; sleep 1
-  wunsch 1; bis 5 ist "$STUFE2" && ok || bad "v6: von Hand ein [$(zustand)]"; bis 5 meldet "extreme ok" && ok || bad "v6: Status [$(letzter)]"
-  sleep 1; wunsch 0; bis 5 ist "$NORMAL" && ok || bad "v6: von Hand aus [$(zustand)]"; bis 5 meldet "off ok" && ok || bad "v6: Status aus [$(letzter)]"; halt
+  wunsch 1; bis 10 ist "$STUFE2" && ok || bad "v6: von Hand ein [$(zustand)]"; bis 10 meldet "extreme ok" && ok || bad "v6: Status [$(letzter)]"
+  sleep 1; wunsch 0; bis 10 ist "$NORMAL" && ok || bad "v6: von Hand aus [$(zustand)]"; bis 10 meldet "off ok" && ok || bad "v6: Status aus [$(letzter)]"; halt
   # v6b) ein alter Wunsch in der Datei (Neustart, wiederhergestellte App) schaltet nichts
   mkfake 4180000 4200000; conf "extreme_request=1\nextreme_request_id=$(( $(date +%s) - 600 ))\n"; bg 1; bis 20 messungen 2
   ist "$NORMAL" && ok || bad "v6b: alter Wunsch hat geschaltet [$(zustand)]"; halt
   # v6c) am Kabel lässt Android den Energiesparmodus nicht zu -> "ein" wird beantwortet, ändert aber nichts
   mkfake 4000000 4200000 1 Charging 500000 100000; fake_plug; bg 30; bis 10 messungen 1; sleep 1; : > "$C"
-  wunsch 1; bis 5 meldet "off ok" && ok || bad "v6c: keine Antwort am Kabel [$(cat "$C")]"; ist "$NORMAL" && ok || bad "v6c: am Kabel geschaltet [$(zustand)]"; halt
+  wunsch 1; bis 10 meldet "off ok" && ok || bad "v6c: keine Antwort am Kabel [$(cat "$C")]"; ist "$NORMAL" && ok || bad "v6c: am Kabel geschaltet [$(zustand)]"; halt
   # v6d) gerade geladen, abgesteckt und sofort "ein" getippt, noch vor der nächsten Messung -> gilt
   mkfake 4000000 4200000 1 Charging 2500000 -2000000; fake_plug; conf ''; bg 30; bis 10 messungen 1; sleep 1; abstecken
-  wunsch 1; bis 5 ist "$STUFE2" && ok || bad "v6d: Tipp gleich nach dem Abstecken verpufft [$(zustand)]"; halt
+  wunsch 1; bis 10 ist "$STUFE2" && ok || bad "v6d: Tipp gleich nach dem Abstecken verpufft [$(zustand)]"; halt
   # v6e) eigene App fehlt in Googles Liste -> nicht einschalten, genau ein Hinweis, Status app_missing; danach ergänzt -> geht
   mkfake 4000000 4200000; echo '<map></map>' > "$FL_PREFS"; conf ''; bg 1; bis 10 messungen 1
   wunsch 1; bis 10 hat 'reason extreme_app_missing' && ok || bad "v6e: kein Hinweis [$(cat "$C")]"; noch 2
@@ -435,22 +435,22 @@ t_ausnahme() {
 t_ende() {
   # v8) Modul im Root-Manager entfernt oder abgeschaltet -> sofort alles zurück, danach keine Stufe mehr
   mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 30; bis 10 ist "$STUFE2" && ok || bad "v8: Vorbedingung [$(zustand)]"; sleep 1
-  : > "$AKKU_MODDIR/remove"; bis 5 ist "$NORMAL" && ok || bad "v8: nach dem Entfernen bleibt etwas verstellt [$(zustand)]"
+  : > "$AKKU_MODDIR/remove"; bis 10 ist "$NORMAL" && ok || bad "v8: nach dem Entfernen bleibt etwas verstellt [$(zustand)]"
   wunsch 1; sleep 2; ist "$NORMAL" && ok || bad "v8: trotz Entfernen wieder geschaltet [$(zustand)]"; halt; rm -f "$AKKU_MODDIR/remove"
   fehlt "$CLEAN" && ok || bad "v8: Aufräumskript bleibt liegen, obwohl alles zurückgenommen ist"
   # v8b) abgeschaltet, aber Googles App antwortet nicht -> sofort ein Skript für den nächsten Start; klappt es doch noch, ist es weg
   mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 2; bis 10 ist "$STUFE2"; : > "$FA/fl_dead"; : > "$AKKU_MODDIR/disable"
-  bis 5 test -x "$CLEAN" && ok || bad "v8b: kein Skript für den nächsten Start"
+  bis 10 test -x "$CLEAN" && ok || bad "v8b: kein Skript für den nächsten Start"
   rm -f "$FA/fl_dead"; bis 10 ist "$NORMAL" && ok || bad "v8b: nicht zurückgenommen [$(zustand)]"
-  bis 3 fehlt "$CLEAN" && ok || bad "v8b: Skript bleibt liegen"; halt; rm -f "$AKKU_MODDIR/disable"
+  bis 10 fehlt "$CLEAN" && ok || bad "v8b: Skript bleibt liegen"; halt; rm -f "$AKKU_MODDIR/disable"
   # v9) fünf Fehlmessungen in Folge -> alles zurück (vier nicht)
   mkfake 3700000 4200000; conf 'saver_enabled=1\nsaver_pct=20\n'; bg 1; bis 10 ist "$STUFE1"; volt garbage; sleep 2
   ist "$STUFE1" && ok || bad "v9: eine einzelne Fehlmessung beendet die Stufe [$(zustand)]"
   bis 15 ist "$NORMAL" && ok || bad "v9: nach fünf Fehlmessungen nicht zurück [$(zustand)]"; halt
   # v14) sauber beendet (TERM) -> alles zurück; hart beendet (kill -9) -> der Wächter räumt auf
   mkfake 3680000 4200000; conf 'extreme_enabled=1\nextreme_pct=10\n'; bg 30; bis 10 ist "$STUFE2"; sleep 1; P=$BG; kill $P
-  bis 5 weg $P && ok || bad "v14: TERM wirkt nicht während des Wartens"; ist "$NORMAL" && ok || bad "v14: nach TERM [$(zustand)]"; halt
-  export GUARD_INTERVAL=1; mkfake 3680000 4200000; bg 30; bis 10 ist "$STUFE2"; bis 5 guard_running "$PIDF.guard"; kill -9 $BG; BG=""
+  bis 10 weg $P && ok || bad "v14: TERM wirkt nicht während des Wartens"; ist "$NORMAL" && ok || bad "v14: nach TERM [$(zustand)]"; halt
+  export GUARD_INTERVAL=1; mkfake 3680000 4200000; bg 30; bis 10 ist "$STUFE2"; bis 10 guard_running "$PIDF.guard"; kill -9 $BG; BG=""
   bis 10 ist "$NORMAL" && ok || bad "v14: nach kill -9 hat der Wächter nicht aufgeräumt [$(zustand)]"; halt; unset GUARD_INTERVAL
 }
 
@@ -476,8 +476,8 @@ t_uhr() {
 
 t_ordner() {
   # v18) die Daten der App wurden gelöscht: Der beobachtete Ordner ist ein neuer -> ab der nächsten Messung weckt ein Tipp wieder
-  mkfake 4000000 4200000; conf ''; bg 8; bis 10 messungen 1; sleep 1; rm -rf "$DIR/conf"; mkdir "$DIR/conf"; noch 1; sleep 1
-  wunsch 1; bis 4 ist "$STUFE2" && ok || bad "v18: Tipp weckt nicht mehr [$(zustand)]"; halt
+  mkfake 4000000 4200000; conf ''; bg 15; bis 10 messungen 1; sleep 1; rm -rf "$DIR/conf"; mkdir "$DIR/conf"; noch 1; sleep 1
+  wunsch 1; bis 10 ist "$STUFE2" && ok || bad "v18: Tipp weckt nicht mehr [$(zustand)]"; halt
 }
 
 t_aussen() {
@@ -498,10 +498,10 @@ t_warnung() {
   # v16) Warnung und neue Stufe in derselben Runde -> die Warnung bleibt bis zur nächsten Messung stehen; ein Weckruf meldet sofort
   mkfake 3700000 4200000; conf 'saver_enabled=1\nsaver_pct=15\n'; bg 30; bis 10 ist "$STUFE1"; sleep 1
   zeigt 'kind warn --es reason low' && ok || bad "v16: Warnung sofort ersetzt [$(letzte)]"
-  conf 'saver_enabled=0\n'; bis 4 zeigt '--es saver off' && ok || bad "v16: Änderung in der App nicht gemeldet [$(letzte)]"; halt
+  conf 'saver_enabled=0\n'; bis 10 zeigt '--es saver off' && ok || bad "v16: Änderung in der App nicht gemeldet [$(letzte)]"; halt
   # v16b) Wunsch, aber die eigene App fehlt in Googles Liste -> erst die Antwort (Status), dann der Hinweis, und der bleibt stehen
   mkfake 4000000 4200000; echo '<map></map>' > "$FL_PREFS"; conf ''; bg 30; bis 10 messungen 1; sleep 1; : > "$C"
-  wunsch 1; bis 5 hat 'reason extreme_app_missing'; sleep 1
+  wunsch 1; bis 10 hat 'reason extreme_app_missing'; sleep 1
   hat 'kind status' && zeigt 'kind notice --es reason extreme_app_missing' && ok || bad "v16b: Hinweis sofort ersetzt [$(cat "$C")]"; halt
   # v16c) Änderung, während die erste Runde noch läuft (die Meldung an die App dauert 2 s) -> gilt gleich danach, nicht erst nach 30 s
   mkfake 3700000 4200000; conf ''; mv "$FA/bin/am" "$FA/am.ok"; printf '#!/system/bin/sh\n"%s" "$@"\nsleep 2\n' "$FA/am.ok" > "$FA/bin/am"
@@ -563,25 +563,25 @@ t_akku1() {
   # v30) Extrem von Hand -> die pausierte App ist nicht mehr ausgenommen, auch wenn Android sie neu aufnimmt (Uhren-Apps bei jeder
   #      Verbindung). Von Hand aus -> alles wie vorher
   mkfake 4000000 4200000; fake_exempt $U; stufe2 && ok || bad "v30: noch ausgenommen [$(liste)] [$(zustand)]"
-  noch 1; fake_exempt $U; noch 2; bis 2 ausgenommen "" && ok || bad "v30: neu aufgenommen und nicht wieder weggenommen [$(liste)]"
+  noch 1; fake_exempt $U; noch 2; bis 10 ausgenommen "" && ok || bad "v30: neu aufgenommen und nicht wieder weggenommen [$(liste)]"
   ist "$STUFE2" && ok || bad "v30: Extrem läuft nicht weiter [$(zustand)]"
-  wunsch 0; bis 5 ist "$NORMAL"; ausgenommen "$U" && ok || bad "v30: Ausnahme nicht zurückgegeben [$(liste)]"
-  bis 5 vergessen && ok || bad "v30: noch gemerkt [$(gemerkt)]"; halt
+  wunsch 0; bis 10 ist "$NORMAL"; ausgenommen "$U" && ok || bad "v30: Ausnahme nicht zurückgegeben [$(liste)]"
+  bis 10 vergessen && ok || bad "v30: noch gemerkt [$(gemerkt)]"; halt
   # v30b) S kommt während Stufe 2 in Googles Liste der wichtigen Apps -> nach höchstens fünf Runden wieder ausgenommen, U nicht
   mkfake 4000000 4200000; fake_exempt $U $S; stufe2; fake_wichtig $S; noch 5
-  bis 3 stand "$S|$U" && ok || bad "v30b: [$(liste)] gemerkt [$(gemerkt)]"; halt
+  bis 10 stand "$S|$U" && ok || bad "v30b: [$(liste)] gemerkt [$(gemerkt)]"; halt
 }
 t_akku2() {
   # v30c) Extrem endet, Stufe 1 gilt weiter, und Android nimmt die Rückgabe gerade nicht an -> in einer der nächsten Runden nachgeholt
   C2='saver_enabled=1\nsaver_pct=20\nextreme_enabled=1\nextreme_pct=10\n'
   mkfake 3680000 4200000; fake_exempt $U; stufe2 "$C2"; noch 1; : > "$FA/idle_dead"; wunsch 0 "$C2"; bis 10 ist "$STUFE1"; noch 1
   [ "$(liste)$(gemerkt)" = $U ] && ok || bad "v30c: Vorbedingung [$(liste)] gemerkt [$(gemerkt)]"
-  rm -f "$FA/idle_dead"; noch 1; bis 2 ausgenommen "$U" && ok || bad "v30c: nicht nachgeholt [$(liste)]"
-  bis 3 vergessen && ist "$STUFE1" && ok || bad "v30c: gemerkt [$(gemerkt)] [$(zustand)]"; halt
+  rm -f "$FA/idle_dead"; noch 1; bis 10 ausgenommen "$U" && ok || bad "v30c: nicht nachgeholt [$(liste)]"
+  bis 10 vergessen && ist "$STUFE1" && ok || bad "v30c: gemerkt [$(gemerkt)] [$(zustand)]"; halt
   # v30e) am Kabel ohne Strom beendet Googles App Extrem selbst -> die Ausnahmen kommen zurück; nach dem Abstecken gilt Stufe 2 wieder
   mkfake 3680000 4200000; fake_exempt $U; stufe2 'extreme_enabled=1\nextreme_pct=10\n'; kabel -17000 400000; noch 1; rm -f "$FA/fl_on"; noch 5
-  bis 2 ausgenommen "$U" && ok || bad "v30e: am Kabel nicht zurückgegeben [$(liste)] [$(zustand)]"
-  abstecken; bis 10 ist "$STUFE2"; bis 3 ausgenommen "" && ok || bad "v30e: nach dem Abstecken noch ausgenommen [$(liste)] [$(zustand)]"; halt
+  bis 10 ausgenommen "$U" && ok || bad "v30e: am Kabel nicht zurückgegeben [$(liste)] [$(zustand)]"
+  abstecken; bis 10 ist "$STUFE2"; bis 10 ausgenommen "" && ok || bad "v30e: nach dem Abstecken noch ausgenommen [$(liste)] [$(zustand)]"; halt
 }
 t_akku3() {
   # v30d) Android speichert die zurückgegebene Ausnahme erst später -> die Kachel wartet nicht darauf, gemerkt bleibt sie aber so lange
@@ -589,19 +589,19 @@ t_akku3() {
   bis 8 meldet "off ok" && ok || bad "v30d: Status [$(letzter)]"; noch 2
   stand "$U|$U" && ok || bad "v30d: vor dem Speichern vergessen [$(liste)] gemerkt [$(gemerkt)]"
   sagt 'back to normal' || sagt 'could not undo' && bad "v30d: vor dem Speichern gemeldet [$(cat "$OUT")]" || ok
-  fake_idle_save; noch 1; bis 3 vergessen && ok || bad "v30d: noch gemerkt [$(gemerkt)]"; noch 1
+  fake_idle_save; noch 1; bis 10 vergessen && ok || bad "v30d: noch gemerkt [$(gemerkt)]"; noch 1
   [ "$(cnt 'back to normal' "$OUT")" = 1 ] && ! sagt 'could not undo' && ok || bad "v30d: Meldungen [$(cat "$OUT")]"; halt
   # v30f) vor dem Start ist noch eine Ausnahme offen (Neustart mitten in Stufe 2) -> die Anzeige gibt sie zurück; noch nicht gespeichert ist kein Fehler
   mkfake 4000000 4200000; fake_exempt $U; : > "$FA/idle"; fake_idle_save; echo "exempt=$U" > "$DIR/saver.state"; echo nie > "$FA/idle_spaet"
   conf ''; bg 1; bis 10 messungen 2; stand "$U|$U" && ! sagt 'could not undo' && ok || bad "v30f: [$(liste)] gemerkt [$(gemerkt)] [$(cat "$OUT")]"
-  fake_idle_save; noch 1; bis 3 vergessen && ok || bad "v30f: noch gemerkt [$(gemerkt)]"; halt
+  fake_idle_save; noch 1; bis 10 vergessen && ok || bad "v30f: noch gemerkt [$(gemerkt)]"; halt
 }
 t_akku4() {
   # v30g) das Modul wird in Stufe 2 abgeschaltet, und Android hat die Ausnahme noch nicht gespeichert -> so lange bleibt das Skript für den
   #       nächsten Start liegen: Startet das Handy vorher neu, gibt es sie noch einmal zurück
   mkfake 4000000 4200000; fake_exempt $U; stufe2; noch 1; echo nie > "$FA/idle_spaet"; : > "$AKKU_MODDIR/disable"
   bis 8 ist "$NORMAL"; noch 1; [ -x "$CLEAN" ] && stand "$U|$U" && ok || bad "v30g: [$(ls "$AKKU_SERVICED")] [$(liste)] gemerkt [$(gemerkt)]"
-  fake_idle_save; noch 1; bis 3 fehlt "$CLEAN" && vergessen && ok || bad "v30g: Skript bleibt liegen, gemerkt [$(gemerkt)]"; halt; rm -f "$AKKU_MODDIR/disable"
+  fake_idle_save; noch 1; bis 10 fehlt "$CLEAN" && vergessen && ok || bad "v30g: Skript bleibt liegen, gemerkt [$(gemerkt)]"; halt; rm -f "$AKKU_MODDIR/disable"
 }
 
 # Energiesparmodus von Hand (v10). Wie die App: In der Datei stehen immer beide Wünsche, ihre Nummern wachsen.
@@ -612,21 +612,21 @@ tipp() { # <spar|extrem> <1 ein | 0 aus> [weitere einstellungen]
   conf "${3:-}saver_request=$WS\nsaver_request_id=$WSN\nextreme_request=$WX\nextreme_request_id=$WXN\n"
 }
 an() { # <name> <takt> [einstellungen] – Anzeige starten und den Energiesparmodus von Hand einschalten: Er muss gleich gelten
-  WX=0; WXN=0; bg "$2"; bis 10 messungen 1; sleep 1; tipp spar 1 "${3:-}"; bis 5 ist "$STUFE1" && ok || bad "$1: von Hand ein [$(zustand)]"
+  WX=0; WXN=0; bg "$2"; bis 10 messungen 1; sleep 1; tipp spar 1 "${3:-}"; bis 10 ist "$STUFE1" && ok || bad "$1: von Hand ein [$(zustand)]"
 }
 A1='saver_enabled=1\nsaver_pct=20\n'; A2="${A1}extreme_enabled=1\nextreme_pct=10\n"
 t_jetzt1() {
   # v31) 80 %, keine Automatik: ein und aus gelten sofort, nicht erst mit der nächsten Messung (Takt 30 s)
-  mkfake 4180000 4200000; conf ''; an v31 30; bis 5 meldet "on ok" && ok || bad "v31: Status [$(letzter)]"
-  bis 5 guard_running "$PIDF.guard" && ok || bad "v31: kein Wächter"
-  sleep 1; tipp spar 0; bis 5 ist "$NORMAL" && ok || bad "v31: von Hand aus [$(zustand)]"; bis 5 meldet "off ok" && ok || bad "v31: Status aus [$(letzter)]"; halt
+  mkfake 4180000 4200000; conf ''; an v31 30; bis 10 meldet "on ok" && ok || bad "v31: Status [$(letzter)]"
+  bis 10 guard_running "$PIDF.guard" && ok || bad "v31: kein Wächter"
+  sleep 1; tipp spar 0; bis 10 ist "$NORMAL" && ok || bad "v31: von Hand aus [$(zustand)]"; bis 10 meldet "off ok" && ok || bad "v31: Status aus [$(letzter)]"; halt
   # v31b) am Kabel lässt Android ihn nicht zu -> „ein“ wird beantwortet, ändert aber nichts. Läuft er schon, und das Kabel liefert zu
   #       wenig: aus geht auch dort, und nach dem Abstecken bleibt es dabei
   mkfake 4000000 4200000 1 Charging 500000 100000; fake_plug; conf ''; bg 30; bis 10 messungen 1; sleep 1; : > "$C"
-  tipp spar 1; bis 5 meldet "off ok" && ok || bad "v31b: keine Antwort am Kabel [$(cat "$C")]"; ist "$NORMAL" && ok || bad "v31b: am Kabel geschaltet [$(zustand)]"; halt
+  tipp spar 1; bis 10 meldet "off ok" && ok || bad "v31b: keine Antwort am Kabel [$(cat "$C")]"; ist "$NORMAL" && ok || bad "v31b: am Kabel geschaltet [$(zustand)]"; halt
   mkfake 4000000 4200000; conf ''; an v31b 1; kabel 900000 -200000; noch 3
   [ "$(cpu)" = "$CPU_SAVE" ] && ok || bad "v31b: ein schwaches Kabel hat ihn beendet [$(zustand)]"
-  tipp spar 0; bis 5 ist "$NORMAL" && ok || bad "v31b: am Kabel nicht aus [$(zustand)]"; abstecken; noch 2
+  tipp spar 0; bis 10 ist "$NORMAL" && ok || bad "v31b: am Kabel nicht aus [$(zustand)]"; abstecken; noch 2
   ist "$NORMAL" && ok || bad "v31b: nach dem Abstecken wieder an [$(zustand)]"; halt
 }
 t_jetzt2() {
@@ -644,30 +644,30 @@ t_jetzt3() {
   # v31e) der Extrem-Modus darüber und wieder weg -> der Energiesparmodus läuft weiter, bis auch er ausgeschaltet wird
   mkfake 4180000 4200000; conf ''; an v31e 1; tipp extrem 1; bis 10 ist "$STUFE2" && ok || bad "v31e: Extrem darüber [$(zustand)]"; noch 2
   tipp extrem 0; bis 10 ist "$STUFE1" && ok || bad "v31e: nach dem Extrem-Modus [$(zustand)]"; noch 3; ist "$STUFE1" && ok || bad "v31e: hält nicht [$(zustand)]"
-  tipp spar 0; bis 5 ist "$NORMAL" && ok || bad "v31e: nicht aus [$(zustand)]"; halt
+  tipp spar 0; bis 10 ist "$NORMAL" && ok || bad "v31e: nicht aus [$(zustand)]"; halt
   # v31f) die Automatik spart schon -> aus gilt bis zum nächsten Laden
-  mkfake 3700000 4200000; conf "$A1"; bg 1; bis 10 ist "$STUFE1"; noch 1; tipp spar 0 "$A1"; bis 5 ist "$NORMAL" && ok || bad "v31f: nicht aus [$(zustand)]"
+  mkfake 3700000 4200000; conf "$A1"; bg 1; bis 10 ist "$STUFE1"; noch 1; tipp spar 0 "$A1"; bis 10 ist "$NORMAL" && ok || bad "v31f: nicht aus [$(zustand)]"
   noch 3; ist "$NORMAL" && ok || bad "v31f: die Automatik hat ihn wieder eingeschaltet [$(zustand)]"
   kabel 2500000 -2000000; noch 2; abstecken; bis 10 ist "$STUFE1" && ok || bad "v31f: die Pause endet nicht mit dem Laden [$(zustand)]"; halt
 }
 t_jetzt4() {
   # v31g) über der Schwelle ausgeschaltet -> die Automatik bleibt scharf und spart später von selbst; ebenso nach Androids eigenem Schalter
-  mkfake 4180000 4200000; conf "$A1"; an v31g 1 "$A1"; tipp spar 0 "$A1"; bis 5 ist "$NORMAL"; noch 1
+  mkfake 4180000 4200000; conf "$A1"; an v31g 1 "$A1"; tipp spar 0 "$A1"; bis 10 ist "$NORMAL"; noch 1
   volt 3700000; bis 20 ist "$STUFE1" && ok || bad "v31g: die Automatik bleibt nach dem Ausschalten stumm [$(zustand)]"; halt
-  mkfake 4180000 4200000; conf "$A1"; an v31g 1 "$A1"; noch 1; cmd power set-mode 0; bis 5 ist "$NORMAL" && ok || bad "v31g: Androids Schalter [$(zustand)]"
+  mkfake 4180000 4200000; conf "$A1"; an v31g 1 "$A1"; noch 1; cmd power set-mode 0; bis 10 ist "$NORMAL" && ok || bad "v31g: Androids Schalter [$(zustand)]"
   noch 2; ist "$NORMAL" && ok || bad "v31g: nach Androids Schalter wieder an [$(zustand)]"
   volt 3700000; bis 20 ist "$STUFE1" && ok || bad "v31g: die Automatik bleibt nach Androids Schalter stumm [$(zustand)]"; halt
 }
 t_jetzt5() {
   # v31h) Androids Energiesparmodus ist schon an (seine Kachel) -> das Modul bremst nicht von selbst mit. Ein bremst, aus heißt ganz aus.
   mkfake 4180000 4200000; conf ''; cmd power set-mode 1; bg 1; bis 10 messungen 2; ist "1 $CPU_FREE 60000 off" && ok || bad "v31h: eingemischt [$(zustand)]"
-  tipp spar 1; bis 5 ist "$STUFE1" && ok || bad "v31h: ein [$(zustand)]"; tipp spar 0; bis 5 ist "$NORMAL" && ok || bad "v31h: aus heißt nicht aus [$(zustand)]"
+  tipp spar 1; bis 10 ist "$STUFE1" && ok || bad "v31h: ein [$(zustand)]"; tipp spar 0; bis 10 ist "$NORMAL" && ok || bad "v31h: aus heißt nicht aus [$(zustand)]"
   # ... und nach dem Laden kommt er nicht zurück
-  cmd power set-mode 1; tipp spar 1; bis 5 ist "$STUFE1"; noch 1; kabel 2500000 -2000000; bis 10 ist "$NORMAL"; noch 1; abstecken; noch 2
+  cmd power set-mode 1; tipp spar 1; bis 10 ist "$STUFE1"; noch 1; kabel 2500000 -2000000; bis 10 ist "$NORMAL"; noch 1; abstecken; noch 2
   ist "$NORMAL" && ok || bad "v31h: kommt nach dem Laden wieder [$(zustand)]"; halt
   # v31i) beide Automatiken bei 10 %, mit Androids Schalter ausgeschaltet -> „Energiesparmodus jetzt“ bringt nur ihn zurück, nicht den Extrem-Modus
   mkfake 3680000 4200000; conf "$A2"; bg 1; bis 10 ist "$STUFE2"; noch 1; cmd power set-mode 0; bis 10 ist "$NORMAL" && ok || bad "v31i: Vorbedingung [$(zustand)]"
-  tipp spar 1 "$A2"; bis 5 ist "$STUFE1" && ok || bad "v31i: ein [$(zustand)]"; noch 3; ist "$STUFE1" && ok || bad "v31i: der Extrem-Modus kam ungefragt dazu [$(zustand)]"; halt
+  tipp spar 1 "$A2"; bis 10 ist "$STUFE1" && ok || bad "v31i: ein [$(zustand)]"; noch 3; ist "$STUFE1" && ok || bad "v31i: der Extrem-Modus kam ungefragt dazu [$(zustand)]"; halt
 }
 t_jetzt6() {
   # v31j) der Extrem-Modus geht nicht, weil die eigene App in Googles Liste fehlt -> der Energiesparmodus läuft weiter

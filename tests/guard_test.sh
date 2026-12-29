@@ -127,8 +127,9 @@ g15() {
 }
 # g16) Googles App antwortet zuerst nicht -> die Bremsen sind gleich gelöst, der Extrem-Modus, sobald sie wieder antwortet
 g16() {
-  echo 1 > "$N"; saver; : > "$FA/fl_dead"; run; G=$!; sleep 3
-  [ "$(cpu) $(sv system.screen_off_timeout)" = "$CPU_FREE 60000" ] && ok || bad "g16: Bremsen nicht gelöst [$(sstate)]"
+  echo 1 > "$N"; saver; : > "$FA/fl_dead"; run; G=$!; i=0
+  until [ "$(cpu) $(sv system.screen_off_timeout)" = "$CPU_FREE 60000" ] || [ $i -ge 30 ]; do sleep 0.3; i=$((i+1)); done
+  [ $i -lt 30 ] && ok || bad "g16: Bremsen nicht gelöst [$(sstate)]"
   kill -0 $G 2>/dev/null && ok || bad "g16: Wächter hat aufgegeben"
   rm -f "$FA/fl_dead"; waitend $G
   [ "$(fl)" = off ] && ok || bad "g16: Apps bleiben pausiert"

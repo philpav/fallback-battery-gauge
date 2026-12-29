@@ -20,7 +20,9 @@ SAVER_STATE="$DIR/saver.state"
 # a) Eine veraltete PID-Datei (PID gehört einem fremden Prozess, hier init) darf den Start nicht verhindern
 echo 1 > "$DIR/pid"
 sh "$M/service.sh"
-out=$(cat "$DIR/service.out"); n=$(pgrep -f "^sh $DIR/akkuanzeige.sh" | wc -l)
+# Zweige der Anzeige selbst ($(...)) sehen für pgrep kurz wie eigene Anzeigen aus: nachsehen, bis nur noch eine übrig ist
+out=$(cat "$DIR/service.out"); i=0
+while n=$(pgrep -f "^sh $DIR/akkuanzeige.sh" | wc -l); [ "$n" != 1 ] && [ $i -lt 30 ]; do sleep 0.3; i=$((i+1)); done
 case "$out" in started*) ok ;; *) bad "a: service.out [$out]" ;; esac
 [ "$n" = 1 ] && ok || bad "a: $n Anzeigen statt 1"
 # b) alle Skripte kommen aus dem Modul, auch die neue Bibliothek
