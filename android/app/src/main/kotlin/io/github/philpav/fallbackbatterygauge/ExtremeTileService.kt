@@ -59,17 +59,7 @@ class ExtremeTileService : TileService() {
             else -> Tile.STATE_INACTIVE
         }
         // Without a hint Android writes "On" or "Off" there.
-        tile.subtitle = c.hint?.let { texts.getString(it.tileText()) }
+        tile.subtitle = c.hint?.let { texts.getString(it.text()) }
         tile.updateTile()
-    }
-
-    private fun ModeHint.tileText(): Int = when (this) {
-        ModeHint.OLD_MODULE -> R.string.hint_old_module
-        ModeHint.UNSUPPORTED -> R.string.hint_unsupported
-        ModeHint.PLUGGED_IN -> R.string.hint_plugged_in
-        ModeHint.APP_MISSING -> R.string.hint_app_missing
-        ModeHint.IN_EXTREME -> R.string.hint_in_extreme
-        ModeHint.WAITING -> R.string.hint_waiting
-        ModeHint.NO_ANSWER -> R.string.hint_no_answer
     }
 }

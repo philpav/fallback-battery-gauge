@@ -148,7 +148,7 @@ dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|ResumedAct
 UI=/data/local/tmp/akku_ui.xml; SEITE=/data/local/tmp/akku_seite.xml
 dump() { rm -f $UI; uiautomator dump $UI >/dev/null 2>&1; cat $UI >> $SEITE 2>/dev/null; }
 seite() { rm -f $SEITE; input swipe 500 600 500 1900 200; sleep 1; dump; input swipe 500 1800 500 500 200; sleep 1; dump; }
-zeigt() { grep -q "$1" $SEITE 2>/dev/null; }
+zeigt() { grep -q "$@" $SEITE 2>/dev/null; }
 schalter() { zeigt "text=\"$1\"[^>]* checked=\"$2\"[^>]* enabled=\"$3\""; }                 # <text> <ein true|false> <bedienbar true|false>
 seite; zeigt "Not available on this device: the kernel has no charging switch." && ok || bad "h6: Hinweis fehlt in den Einstellungen"
 zeigt "Battery Saver automatically" && ok || bad "x5: Einstellung zum Sparen fehlt"
@@ -159,11 +159,12 @@ zeigt "Battery Saver now" && ok || bad "x5: ohne Extrem-Modus fehlt auch der Sch
 # Der Bildschirm folgt dem nächsten Status von selbst: jetzt geht es, die eigene App fehlt aber auf der Liste. Stufe 1 gilt.
 stx 35 3790 none on app_missing; seite
 zeigt "Extreme mode now" && ok || bad "x5: Schalter erscheint nicht"
-zeigt "Includes Battery Saver, even if its switch above is off" && ok || bad "x5: Erklärung zum Extrem-Modus fehlt"
+zeigt "Always includes Battery Saver" && ok || bad "x5: Erklärung zum Extrem-Modus fehlt"
 zeigt "to the essential apps. Otherwise it would be paused, too." && ok || bad "x5: Hinweis app_missing fehlt"
+zeigt "Check essential apps" && ok || bad "x5: am Schalter steht nicht, warum er nicht einschaltet"
 schalter "Battery Saver now" true true && ok || bad "x5: der Schalter zeigt Stufe 1 nicht an"
 stx 35 3790 none extreme ok; seite
-zeigt "to the essential apps. Otherwise" && bad "x5: Hinweis app_missing bleibt stehen" || ok
+zeigt -e "to the essential apps. Otherwise" -e "Check essential apps" && bad "x5: Hinweis app_missing bleibt stehen" || ok
 schalter "Extreme mode now" true true && ok || bad "x5: der Schalter zeigt Stufe 2 nicht an"
 schalter "Battery Saver now" true false && zeigt "Included in extreme mode" && ok || bad "x5: im Extrem-Modus nicht gesperrt oder ohne Hinweis"
 stx 35 3790 none off ok; seite

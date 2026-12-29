@@ -91,8 +91,25 @@ fun answerFor(asked: Mode?, answer: Answer, mode: Mode): Answer = when {
 /** What to say next to the switch, or as the second line of the tile. */
 enum class ModeHint { OLD_MODULE, UNSUPPORTED, PLUGGED_IN, APP_MISSING, IN_EXTREME, WAITING, NO_ANSWER }
 
+fun ModeHint.text(): Int = when (this) {
+    ModeHint.OLD_MODULE -> R.string.hint_old_module
+    ModeHint.UNSUPPORTED -> R.string.hint_unsupported
+    ModeHint.PLUGGED_IN -> R.string.hint_plugged_in
+    ModeHint.APP_MISSING -> R.string.hint_app_missing
+    ModeHint.IN_EXTREME -> R.string.hint_in_extreme
+    ModeHint.WAITING -> R.string.hint_waiting
+    ModeHint.NO_ANSWER -> R.string.hint_no_answer
+}
+
 /** How the switches for "now" and the tile look. [on] is what the script reported, never what was asked for. */
-data class ModeControl(val on: Boolean, val enabled: Boolean, val hint: ModeHint?)
+data class ModeControl(val on: Boolean, val enabled: Boolean, val hint: ModeHint?) {
+    /** The line below a switch on the settings screen. An old module has a line of its own right above the switches, and a device
+     *  without Google's app shows no switch for extreme mode. */
+    fun switchHint(): Int? = when (hint) {
+        null, ModeHint.OLD_MODULE, ModeHint.UNSUPPORTED -> null
+        else -> hint.text()
+    }
+}
 
 /**
  * With a cable connected Android refuses its battery saver, so extreme mode cannot be turned on there, but it can

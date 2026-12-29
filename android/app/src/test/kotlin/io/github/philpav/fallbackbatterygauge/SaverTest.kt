@@ -118,6 +118,19 @@ class SaverTest {
         assertEquals(ModeControl(true, false, ModeHint.IN_EXTREME), saver(state(Stage.EXTREME), true, Answer.BUSY))
     }
 
+    // The switch is at the top of the screen, the longer text about Google's list far below: without a hint it would just jump back.
+    @Test fun switchHint_appMissing() =
+        assertEquals(R.string.hint_app_missing, control(state(Stage.OFF, ExtremeSupport.APP_MISSING)).switchHint())
+
+    @Test fun switchHint_others() {
+        assertEquals(R.string.hint_plugged_in, control(state(Stage.OFF), true).switchHint())
+        assertEquals(R.string.hint_in_extreme, saver(state(Stage.EXTREME)).switchHint())
+        assertNull(control(state(Stage.ON)).switchHint())
+        // An old module has its line right above the switches, and without Google's app the switch is hidden.
+        assertNull(control(state(Stage.OFF, ExtremeSupport.OLD_MODULE)).switchHint())
+        assertNull(control(state(Stage.OFF, ExtremeSupport.UNSUPPORTED)).switchHint())
+    }
+
     @Test fun answerFor_onlyTheSwitchThatAsked() {
         for (a in listOf(Answer.WAITING, Answer.MISSING, Answer.DONE)) assertEquals(a, answerFor(Mode.SAVER, a, Mode.SAVER))
         assertEquals(Answer.BUSY, answerFor(Mode.SAVER, Answer.WAITING, Mode.EXTREME))

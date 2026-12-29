@@ -168,14 +168,7 @@ class SettingsActivity : Activity() {
         rendering = true
         if (c.hint != ModeHint.WAITING) now.isChecked = c.on
         rendering = false
-        val hint = when (c.hint) {
-            ModeHint.PLUGGED_IN -> R.string.hint_plugged_in
-            ModeHint.IN_EXTREME -> R.string.hint_in_extreme
-            ModeHint.WAITING -> R.string.hint_waiting
-            ModeHint.NO_ANSWER -> R.string.hint_no_answer
-            // these three have their own line on this screen
-            ModeHint.OLD_MODULE, ModeHint.UNSUPPORTED, ModeHint.APP_MISSING, null -> null
-        }
+        val hint = c.switchHint()
         show(hintId, hint != null)
         if (hint != null) findViewById<TextView>(hintId).setText(hint)
     }
