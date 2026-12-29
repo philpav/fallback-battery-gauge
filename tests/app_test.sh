@@ -30,7 +30,11 @@ PREV=$(cmd locale get-app-locales $P 2>/dev/null | sed -n 's/.*\[\(.*\)\].*/\1/p
 # Die Live-Anzeige schickt jede Minute ihren echten Status an dieselbe Benachrichtigung (ID 1)
 # und würde die Testwerte überschreiben: währenddessen anhalten, am Ende wieder starten.
 D=/data/local/tmp/akkuanzeige; . $D/akku_lib.sh
-WAS=0; akku_running $D/pid && WAS=1; AKKU_DIR=$D sh $D/stop.sh >/dev/null 2>&1
+WAS=0; akku_running $D/pid && WAS=1
+# Danach ist alles wie vorher, auch wenn er abgebrochen wird oder die Verbindung abreißt: Akkuansicht, Sprache, Anzeige
+schluss() { cmd battery reset; lang "$PREV"; [ $WAS = 0 ] || AKKU_DIR=$D sh $D/start.sh >/dev/null 2>&1; }
+trap schluss EXIT; trap 'exit 1' HUP INT TERM PIPE
+AKKU_DIR=$D sh $D/stop.sh >/dev/null 2>&1
 F=/data/user_de/0/$P/files
 stx() { send --es kind status --ei pct "$1" --ei mv "$2" --es cable "$3" --es limit ok --es saver "$4" --es extreme "$5"; }   # Status wie von Modul v9
 
@@ -142,6 +146,8 @@ cmd package query-activities -a android.intent.action.MAIN -c android.intent.cat
 # h6) v8: steht fest, dass die Ladegrenze hier nicht geht, zeigen die Einstellungen das unter dem Schalter
 # x5) v9/v10: Die Schalter für "jetzt" zeigen den gemeldeten Zustand, nicht den Wunsch. Getippt wird hier nicht: Den Wunsch führte die
 #     echte Anzeige nach dem Test aus. Die Seite ist länger als der Bildschirm, deshalb zwei Ausschnitte: ganz oben und ganz unten.
+#     Android glaubt in diesem Abschnitt, das Kabel sei ab: Am Kabel sind die Schalter gesperrt, und dort steht nur das.
+cmd battery unplug
 send --es kind status --ei pct 35 --ei mv 3790 --es cable none --es limit unsupported --es saver off --es extreme unsupported
 am start -W -n $P/.SettingsActivity >/dev/null 2>&1; sleep 2
 dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|ResumedActivity" | grep -q "$P/.SettingsActivity" && ok || bad "s: Einstellungen nicht im Vordergrund (Display entsperrt?)"
@@ -161,7 +167,7 @@ stx 35 3790 none on app_missing; seite
 zeigt "Extreme mode now" && ok || bad "x5: Schalter erscheint nicht"
 zeigt "Always includes Battery Saver" && ok || bad "x5: Erklärung zum Extrem-Modus fehlt"
 zeigt "to the essential apps. Otherwise it would be paused, too." && ok || bad "x5: Hinweis app_missing fehlt"
-zeigt "Check essential apps" && ok || bad "x5: am Schalter steht nicht, warum er nicht einschaltet"
+zeigt "Check essential apps" && schalter "Extreme mode now" false true && ok || bad "x5: am Schalter steht nicht, warum er nicht einschaltet"
 schalter "Battery Saver now" true true && ok || bad "x5: der Schalter zeigt Stufe 1 nicht an"
 stx 35 3790 none extreme ok; seite
 zeigt -e "to the essential apps. Otherwise" -e "Check essential apps" && bad "x5: Hinweis app_missing bleibt stehen" || ok
@@ -169,7 +175,11 @@ schalter "Extreme mode now" true true && ok || bad "x5: der Schalter zeigt Stufe
 schalter "Battery Saver now" true false && zeigt "Included in extreme mode" && ok || bad "x5: im Extrem-Modus nicht gesperrt oder ohne Hinweis"
 stx 35 3790 none off ok; seite
 zeigt "Included in extreme mode" && bad "x5: der Hinweis bleibt nach dem Extrem-Modus stehen" || ok
-zeigt 'text="Battery Saver now"[^>]* checked="false"' && ok || bad "x5: der Schalter bleibt nach dem Ende ein"
+schalter "Battery Saver now" false true && schalter "Extreme mode now" false true && ok || bad "x5: ohne Kabel nicht aus und bereit"
+zeigt "Only without a cable" && bad "x5: Hinweis auf das Kabel, obwohl keines da ist" || ok
+cmd battery set ac 1; seite
+schalter "Battery Saver now" false false && schalter "Extreme mode now" false false && zeigt "Only without a cable" && ok || bad "x5: am Kabel nicht gesperrt oder ohne Grund"
+cmd battery reset
 rm -f $UI $SEITE
 input keyevent KEYCODE_BACK
 # x6) v10: langes Tippen auf die Kachel öffnet Googles Liste der wichtigen Apps, nicht die App-Infos. Ohne Googles App die Einstellungen.
@@ -183,6 +193,4 @@ input keyevent KEYCODE_BACK
 su 2000 -c "am start -a $A -n $P/.EssentialAppsActivity" 2>&1 | grep -qiE 'permission denial|SecurityException' && ok || bad "x6: auch andere dürfen die Seite öffnen"
 clear
 
-lang "$PREV"
-[ $WAS = 1 ] && AKKU_DIR=$D sh $D/start.sh >/dev/null 2>&1
 if [ $fail -eq 0 ]; then echo "PASS $pass"; else echo "FAILED $fail, PASS $pass"; fi
