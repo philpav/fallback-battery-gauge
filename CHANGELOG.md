@@ -20,8 +20,10 @@ versions are the module's `versionCode`.
 
 ### Changed
 - A charge current capped by another tool counts as charging, now also with the
-  switch of LineageOS-based kernels, which reads `0` then. Until now the module
-  took it for a pause and lifted the cap at every reading.
+  switch of LineageOS-based kernels, which reads `0` then. Until now, with the
+  charge limit on, the module took it for a pause and lifted the cap at every
+  reading.
+- Warnings can be expanded: what to do does not always fit on one line.
 
 ## [10] - 2026-12-30
 

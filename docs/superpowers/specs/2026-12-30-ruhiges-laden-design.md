@@ -43,7 +43,7 @@ Beide schreiben in einem Schritt (neue Datei, dann umbenennen) und nur bei einer
 |---|---|
 | `start` | wird gerade geprüft und eingestellt |
 | `on` | aktiv, passt zu diesem ROM |
-| `ending` | ausgeschaltet, wirkt aber noch: bis zum Abstecken des Schnellladegeräts oder bis zum Neustart |
+| `ending` | ausgeschaltet, wirkt aber noch: bis das Ladekabel abgesteckt ist oder das Handy neu startet |
 | `off` | aus |
 | `rom` | passt nicht zu diesem ROM, es wurde nichts eingestellt |
 | `crash` | Das Handy ist beim Einstellen abgestürzt, seither bleibt es aus |
@@ -55,19 +55,19 @@ Lebt der Prozess zur `pid` nicht mehr, meldet das Modul `stopped`.
 ## Verhalten
 
 - **Einstellung:** `gentle_enabled` in `settings.conf`, Standard an. Fehlt der Schlüssel (ältere App, gelöschte Daten), gilt an: Das ist der geschützte Zustand, und ausschalten könnte es dann niemand mehr.
-- **Aus:** Es wird nichts eingestellt, nichts begrenzt und nichts gemeldet, auch nicht nach einem Neustart. Steckt gerade ein Schnellladegerät, gilt das erst nach dem Abstecken, sonst könnte dort sofort die Pumpe anlaufen.
+- **Aus:** Es wird nichts eingestellt, nichts begrenzt und nichts gemeldet, auch nicht nach einem Neustart. Steckt gerade ein Kabel, gilt das erst nach dem Abstecken: An einem Schnellladegerät könnte sonst sofort die Pumpe anlaufen, und bis das Handy eines erkennt, vergehen Sekunden.
 - **Ein:** wie nach einem Neustart, mit denselben Prüfungen auf Absturz, Ladesoftware und Kernel. Läuft die Pumpe da schon, schlägt das Hilfsskript Alarm: Beenden kann es sie nicht.
-- **Antwort:** Die Anzeige reicht einen Tipp sofort weiter und meldet den neuen Zustand, sobald ihn das Hilfsskript schreibt. Zusammen dauert das wenige Sekunden.
-- **Während eines Alarms** fasst die Anzeige den Ladeschalter nicht an. Bis Version 10 gab sie ihn einmal je Minute frei.
+- **Antwort:** Die Anzeige reicht einen Tipp sofort weiter und meldet den neuen Zustand, sobald ihn das Hilfsskript schreibt. Zusammen dauert das wenige Sekunden. Auch beim Öffnen der Einstellungen fragt die App so nach. Bleibt die Antwort aus, steht dort nach 10 s „Modul antwortet nicht“, denn der letzte Stand muss nicht mehr stimmen.
+- **Während eines Alarms** fasst die Anzeige den Ladeschalter nicht an. Bis Version 10 gab sie ihn einmal je Minute frei. Stirbt das Hilfsskript im Alarm, gibt sie ihn nach dem Abstecken frei, auch bei ausgeschalteter Ladegrenze.
 - **Begrenzter Strom gilt als frei:** Das Hilfsskript begrenzt mit `restrict_chg` = 1 und `restrict_cur` = 3 A. LineageOS' Schalter liest dabei 0 wie bei einer Pause. Künftig zählt nur ein Strom von 0 als angehalten, wie es bei der Variante `restrict` schon immer war. Damit hebt die Anzeige die Grenze nicht mehr jede Minute kurz auf.
 
 ## Klare Meldung am Schnellladegerät
 
 - **Schnellladegerät:** `usb_real_type` ist `PD_PPS` oder beginnt mit `HVDCP`, oder am Kabel liegen über 6 V.
 - **„Lädt nicht richtig“** heißt es dort, solange das ruhige Laden nicht aktiv ist und eines davon zutrifft:
-  - **Sprung:** Die Ruhespannung ist seit der vorigen Messung um mindestens 200 mV auf mindestens 4,20 V gestiegen. Oder die Ladegrenze hat gerade angehalten, obwohl sie bei der vorigen Messung noch 100 mV oder mehr entfernt war. Gilt bis zum Abstecken. Eine vorige Messung am Kabel zählt nur, wenn sie höchstens drei Minuten her ist.
-  - **Kein Strom:** Zwei Messungen in Folge kommt nichts im Akku an (`noinput_count`).
-- Der Status sagt dann „Schnellladegerät lädt nicht richtig“ statt „Ladegrenze erreicht“. Beim Sprung kommt einmal je Anstecken sofort eine Warnung mit Ton, ohne Strom wie bisher nach fünf Messungen. Sie rät zu einem einfachen Ladegerät. Ist das ruhige Laden vorhanden, aber aus, rät sie, es einzuschalten.
+  - **Sprung:** Die Ruhespannung ist seit der vorigen Messung um mindestens 200 mV auf mindestens 4,20 V gestiegen. Oder die Ladegrenze hat gerade angehalten, obwohl sie bei der vorigen Messung noch 100 mV oder mehr entfernt war. Kommt in dieser Messung Strom im Akku an, ist es keiner: Bei allen aufgezeichneten Sprüngen gab der Akku dort ab. Gilt bis zum Abstecken oder bis es zwei Messungen lang normal lädt. Eine vorige Messung am Kabel zählt nur, wenn sie höchstens drei Minuten her ist.
+  - **Kein Strom:** Zwei Messungen in Folge kommt nichts im Akku an, und er liegt unter 4,20 V (`noinput_count`).
+- Der Status sagt dann „Schnellladegerät lädt nicht richtig“ statt „Ladegrenze erreicht“. Beim Sprung kommt einmal je Anstecken sofort eine Warnung mit Ton, ohne Strom wie bisher nach fünf Messungen. Sie rät zu einem einfachen Ladegerät. Ist das ruhige Laden vorhanden, aber aus, rät sie: abstecken, einschalten, wieder anstecken. Bleibt das Ladegerät dran, schlägt das Hilfsskript beim Einschalten Alarm, wenn die Pumpe schon läuft.
 - Grundlage: 16.476 Messungen vom 13. bis 30.12. Größte Sprünge am Schnellladegerät: +265 und +548 mV. An einfachen Quellen gab es über 100 mV innerhalb einer Minute nur bis 3,81 V, höchstens +186 mV.
 - Ist das ruhige Laden dort aktiv, sagt der Status „lädt ruhig am Schnellladegerät“. „Ladegrenze erreicht“ heißt dann wirklich das.
 

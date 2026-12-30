@@ -127,8 +127,9 @@ touches the stock switches when they are in the paused state (`restrict_chg`
 It cannot tell whether it or another tool left them like that. A restriction
 to a current above zero is left alone while the limit is off; while the limit
 pauses and resumes, its `restrict_chg` flag is reset to `0`. Such a
-restriction counts as charging. Since version 11 this also holds for the
-LineageOS switch, although `charging_enabled` reads `0` then.
+restriction counts as charging. Since version 11 it also counts as charging
+with the LineageOS switch, although `charging_enabled` reads `0` then. There
+the script writes `1` at start, stop and boot, which lifts such a restriction.
 
 **Self-check and hints (since version 8).** After pausing, the script checks
 that the battery really stops charging. If more than 200 mA still flow into
@@ -181,12 +182,16 @@ There the notification says `fast charger not charging properly` if
 
 - the voltage has risen by 200 mV or more to at least 4.20 V since the last
   reading, or the charge limit has paused although it was still 100 mV or more
-  away at the last reading. A warning with sound follows at once, one per
-  plugging in;
-- or no current arrives in two readings in a row. The warning then comes after
-  five, as with any other charger.
+  away at the last reading, and no current arrived in the battery in that
+  reading. A warning with sound follows at once, one per plugging in. The
+  message then shows whenever the battery is not charging, until you unplug the
+  cable or the battery has charged normally in two readings in a row;
+- or no current arrives in two readings in a row while the battery is below
+  4.20 V. The warning then comes after five, as with any other charger. Above
+  4.20 V a charger often refuses by itself with such a battery.
 
-Use a plain charger or a computer then. Re-plugging does not help.
+Use a plain charger or a computer then. Re-plugging does not help. While gentle
+charging (see below) is active, this message does not appear.
 
 **Gentle charging (since version 11, only with a helper).** The firmware can also
 charge without the pump, steadily at up to 3 A. Switching it to that takes a
@@ -199,7 +204,7 @@ it. With one, the module passes the switch on and shows what the helper reports:
 |---|---|---|
 | Active, fits this ROM. | `on` | the notification says `charging gently at the fast charger` there |
 | Off. | `off` | nothing is set, also after a restart |
-| Stays active until you unplug … | `ending` | turned off, but it still applies: ending it at a fast charger could start the pump |
+| Stays active until you unplug … | `ending` | turned off, but it still applies while a cable is connected: ending it at a fast charger could start the pump |
 | Checking… | `start` | the helper is looking whether it fits |
 | Does not fit this ROM. | `rom` | for example after an update of the ROM; nothing was set |
 | Turned off after a crash. | `crash` | the phone crashed while setting it, so the helper leaves it alone |
@@ -208,9 +213,9 @@ it. With one, the module passes the switch on and shows what the helper reports:
 | Not running at the moment. | `stopped` | sent by the module when the helper's process is gone |
 
 A line in red means: do not use a fast charger now. „Module not responding“
-means that nobody has acted on the switch within 10 seconds, or that nothing has
-been reported since the phone started, for example because a new ROM has no root
-yet.
+means that within 10 seconds nobody has acted on the switch, or nothing has
+answered after you opened the settings, for example because a new ROM has no
+root yet.
 
 A helper for another device needs these files in `/data/adb/sanftladen`:
 
@@ -221,7 +226,9 @@ A helper for another device needs these files in `/data/adb/sanftladen`:
 | `schalter` | module | `0` = off; anything else, or no file = on |
 
 Both sides write a new file and rename it, and only when something changes. The
-module waits for this rename and then tells the app within a second or two.
+module waits for this rename and then tells the app within a second or two. If
+the helper dies during an alarm, the module enables charging again as soon as
+the cable is unplugged.
 
 Before you go back to a version older than 11, turn gentle charging on: the
 older version has no switch for it, so it would stay off.

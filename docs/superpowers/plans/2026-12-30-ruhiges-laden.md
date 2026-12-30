@@ -113,18 +113,36 @@
 ### Task 5: Abschluss
 
 - [x] Hilfsskript mit Schalter und Zustand, mit eigenen Tests (liegt nicht in diesem Repo), dazu ein gemeinsamer Lauf mit der neuen Anzeige.
-- [ ] Alle Reihen auf dem Mac (dash, bash) und am Handy in der Nachbildung, ShellCheck, `scripts/check-personal-data.sh`.
-- [ ] Unabhängige Durchsicht; Befunde testgetrieben beheben.
+- [x] Alle Reihen auf dem Mac (dash, bash) und am Handy in der Nachbildung, ShellCheck, `scripts/check-personal-data.sh`.
+- [x] Unabhängige Durchsicht; Befunde testgetrieben beheben.
 - [ ] Nach Rückfrage: hochladen, CI baut die App, installieren, Prüfungen am Gerät.
 
 ## Abweichungen beim Bauen
 
 - **`uninstall.sh` löscht `schalter`.** Sonst bliebe das ruhige Laden nach dem Entfernen des Moduls aus, und nichts könnte es wieder einschalten. Fehlt die Datei, gilt „an“.
-- **Ein Sprung zählt nur, solange kein Strom fließt.** Lädt es danach doch, meldet der Status keine Störung.
+- **Ein Sprung zählt nur, solange kein Strom fließt.** Lädt es danach doch, meldet der Status keine Störung. Nach zwei Messungen in Folge mit Ladestrom ist er vergessen.
 - **`--es charger` und `--es gentle` stehen in jeder Warnung,** nicht nur in der zu fehlendem Strom.
 - **Die Zeile in `charging.log` entsteht bei jedem Sprung,** egal was das Hilfsskript meldet.
 - **Kommt das Hilfsskript erst später dazu,** startet die Anzeige ihre Beobachtung neu und meldet dann auch seine Zustände sofort.
 - **Auch „Aus“ steht in der App in Rot.** So steht es im Entwurf („Was gegen ein Schnellladegerät spricht, steht in Rot“), im Plan fehlte es.
 - **Ein gemeldeter Zustand gilt nur bis zum nächsten Start des Handys.** Die App merkt sich dazu, der wievielte Start es ist. Sonst stünde nach einem neuen ROM ohne Root weiter „Aktiv, passt zu diesem ROM“ da, weil niemand mehr etwas meldet.
 - **Die Knöpfe der Rückfrage** heißen in den Texten jetzt `off_confirm` und `off_cancel`, weil zwei Schalter sie benutzen.
-- **Zusätzliche Testgruppen `sanft5` bis `sanft7`.** Sechs von 28 absichtlich kaputten Fassungen waren zuerst nicht aufgefallen.
+- **Zusätzliche Testgruppen `sanft5` bis `sanft10`.** Sechs der ersten 28 absichtlich kaputten Fassungen waren zuerst nicht aufgefallen. Die letzten drei Gruppen gehören zu den Durchsichten.
+- **Warnungen lassen sich aufklappen.** Der Rat am Schnellladegerät ist jetzt länger als eine Zeile.
+
+## Durchsichten
+
+Zwei unabhängige Prüfer, kein Blocker. Jeder Punkt wurde nachgestellt, jede Korrektur hat einen Test, der vorher durchfiel. Behoben:
+
+- **Störung an der Ladegrenze, obwohl es normal geladen hat:** Ein Sprung blieb bis zum Abstecken gemerkt.
+- **Falscher Sprung nach langem Schlaf:** ohne Kabel gemessen, dann stundenlang am Schnellladegerät. Fließt in dieser Messung Strom, ist es keiner.
+- **Aussetzer beim Lesen:** Fehlte die Art des Netzteils in einer Messung, galt es als abgesteckt, und danach kam eine zweite Warnung. Misslang die Messung selbst, konnte die Warnung „0,00 V“ zeigen.
+- **„Aktiv“ ohne Modul:** Nach `stop.sh` oder einem Absturz blieb die Zeile stehen. Beim Öffnen der Einstellungen fragt die App jetzt nach, und ohne Antwort steht dort „Modul antwortet nicht“.
+- **0 A blieben liegen,** wenn das Hilfsskript im Alarm stirbt und die Ladegrenze aus ist.
+- **Der Rat in der Warnung** ließ das Ladegerät stecken. Läuft die Pumpe schon, führt Einschalten dort in den Alarm. Jetzt heißt es: abstecken, einschalten, wieder anstecken.
+- **README:** Wann die Meldung endet und wo sie nicht kommt, stand nicht da.
+
+Geblieben, mit Grund:
+
+- Stirbt die Anzeige genau im Alarm, hebt sie oder ihr Wächter die 0 A für höchstens eine Sekunde auf, dann setzt das Hilfsskript sie wieder.
+- Eine alte Anzeige mit neuem Hilfsskript und umgekehrt verhalten sich wie bisher. Nur die Meldungen fehlen.
