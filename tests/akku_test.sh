@@ -313,6 +313,12 @@ vj() { if voltage_jump "$@"; then echo 1; else echo 0; fi; }
 assert_eq 1 "$(vj 3990 0 318 4538 1 4300)"  "Sprung 30.12. 09:23"
 assert_eq 1 "$(vj 4265 1 61 4530 1 4300)"   "Sprung 14.12. 00:15"
 assert_eq 0 "$(vj 4166 1 61 4265 0 4300)"   "Sprung: 99 mV sind noch keiner"
+# Kommt in derselben Messung Strom im Akku an (negativ), ist es keiner: Den Strom der Pumpe sieht diese Messstelle nicht, bei allen
+# aufgezeichneten Sprüngen gab der Akku dort ab
+assert_eq 1 "$(vj 3990 0 318 4538 1 4300 290)"   "Sprung 30.12. mit Akkustrom"
+assert_eq 1 "$(vj 4170 1 60 4450 0 4400 -49)"    "Sprung: praktisch kein Ladestrom"
+assert_eq 0 "$(vj 4170 1 60 4450 0 4400 -50)"    "kein Sprung: Es kommt Strom an"
+assert_eq 0 "$(vj 3950 0 2400 4313 1 4300 -2500)" "kein Sprung: 40 min nicht gemessen, lädt gesund"
 assert_eq 0 "$(vj '' 0 0 4538 1 4300)"      "Sprung: erste Messung"
 assert_eq 1 "$(vj 3990 1 180 4538 0 4300)"  "Sprung: auch ohne Ladegrenze"
 assert_eq 0 "$(vj 3990 1 181 4538 1 4300)"  "Sprung: am Kabel geschlafen, inzwischen normal geladen"

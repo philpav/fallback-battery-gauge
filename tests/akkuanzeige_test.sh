@@ -9,7 +9,7 @@ LIVE=/data/local/tmp/akkuanzeige
 # Die langen zuerst, dann ist am Ende keine allein übrig
 ALL="ausnahme pause8 mitten1 sparen laden hand ende strom2 mitten2 pause9 jetzt3 jetzt4 mitten3 jetzt6 akku2 akku1 jetzt5 strom3 jetzt2 jetzt7 haengt \
   schalter aussen strom1 jetzt1 pause1 pause3 pause2 leer android pause4 pause10 melden akku3 strom4 pause6 weck warnung pause7 pause5 ordner \
-  stock grenze sanft4 sanft3 sanft6 sanft1 sanft7 sanft5 sanft2 akku4 uhr ohne start waechter lesen"
+  stock grenze sanft8 sanft9 sanft10 sanft4 sanft3 sanft6 sanft1 sanft7 sanft5 sanft2 akku4 uhr ohne start waechter lesen"
 
 if [ "${1:-}" != --gruppe ]; then
   [ $# = 0 ] && set -- $ALL
@@ -387,11 +387,14 @@ t_sanft6() {
   abstecken; volt 3990000; netz Unknown 0; noch 2; : > "$C"; netz PD_PPS 8800000; kabel 300000 0; bis 10 hat '--es cable idle'; noch 2
   hat trouble || hat no_input && bad "g9: alter Sprung gilt weiter [$(status)]" || ok
   [ "$(cnt 'voltage jumped' "$CL")" = 1 ] && ok || bad "g9: Notiz ohne neuen Sprung [$(cat "$CL")]"; halt
-  # g10) Nach dem Sprung lädt es trotzdem: keine Störung. Erst wenn nichts mehr ankommt, dann sofort.
-  conf ''; mkfake 3990000 4200000 0 Discharging -18000 0; bg 1; bis 10 messungen 2; netz PD_PPS 8800000; kabel 2000000 -1500000; volt 4540000
-  bis 10 mal 1 'voltage jumped' "$CL" && noch 2 && ok || bad "g10: Sprung nicht bemerkt [$(cat "$CL" 2>/dev/null)]"
-  zuletzt '--es cable charging' && ! hat trouble && ! hat no_input && ok || bad "g10: Störung, obwohl es lädt [$(letzte)]"
-  strom -17000 0; bis 5 hat '--es reason no_input .*--es charger trouble$' && ok || bad "g10: kein Strom mehr [$(letzte)]"; halt
+  # g10) Nach dem Sprung kommt einmal Strom an: keine Störung. Gleich danach nicht mehr: wieder eine, ohne zweite Warnung.
+  conf ''; mkfake 3990000 4200000 0 Discharging -18000 0; bg 2; bis 10 messungen 2; pumpe; bis 10 zuletzt '--es charger trouble$' && ok || bad "g10: Vorbedingung [$(status)]"
+  noch 1; strom 2000000 -1500000; volt 4600000; bis 10 zuletzt '--es cable charging .*--es extreme ok$' && ok || bad "g10: Störung, obwohl es lädt [$(status)]"
+  strom -18000 0; volt 4540000; bis 10 zuletzt '--es cable idle .*--es charger trouble$' && ok || bad "g10: kein Strom mehr [$(status)]"
+  # ... und noch einmal nur in einer Messung: Erst zwei hintereinander heben die Störung auf
+  noch 1; strom 2000000 -1500000; volt 4600000; bis 10 zuletzt '--es cable charging .*--es extreme ok$'; strom -18000 0; volt 4540000
+  bis 10 zuletzt '--es cable idle .*--es charger trouble$' && ok || bad "g10: zwei einzelne Messungen mit Strom heben die Störung auf [$(status)]"
+  [ "$(cnt 'reason no_input' "$C")" = 1 ] && ok || bad "g10: nicht genau eine Warnung [$(cnt no_input "$C")]"; halt
 }
 
 t_sanft7() {
@@ -400,7 +403,64 @@ t_sanft7() {
   bis 10 zuletzt '--es cable idle .*--es charger trouble$' && mal 1 'voltage jumped from 4265 to 4530' "$CL" && ok || bad "g11: [$(status)] [$(cat "$CL" 2>/dev/null)]"; halt
   # g12) Das Hilfsskript kommt dazu, während die Anzeige läuft: Ab der nächsten Messung (Takt 6 s) meldet sie auch dessen Zustände sofort
   conf ''; mkfake 4000000 4200000; bg 6; bis 10 messungen 1; sanft start; bis 15 zuletzt '--es gentle start$' && ok || bad "g12: nicht bemerkt [$(status)]"
-  M=$(mess); sanft on; bis 3 zuletzt '--es gentle on$' && [ "$(mess)" = "$M" ] && ok || bad "g12: neuer Zustand nicht gleich gemeldet [$(status)]"; halt; ohne_sanft
+  sleep 1; M=$(mess); sanft on; bis 3 zuletzt '--es gentle on$' && [ "$(mess)" = "$M" ] && ok || bad "g12: neuer Zustand nicht gleich gemeldet [$(status)]"; halt; ohne_sanft
+  # g13) Beim Öffnen schreibt die App ihre Einstellungen unverändert neu. Mit Hilfsskript kommt sofort eine Antwort, ohne bleibt es still wie bisher.
+  conf ''; mkfake 4000000 4200000; bg 30; bis 10 messungen 1; sleep 2; M=$(cnt '--es kind status' "$C"); conf ''; sleep 2
+  [ "$(cnt '--es kind status' "$C")" = "$M" ] && ok || bad "g13: Antwort ohne Hilfsskript"; halt
+  mkfake 4000000 4200000; sanft on; bg 30; bis 10 zuletzt '--es gentle on$'; sleep 2; M=$(( $(cnt '--es kind status' "$C") + 1 )); conf ''
+  bis 4 mal $M '--es kind status' "$C" && [ "$(mess)" = 1 ] && zuletzt '--es gentle on$' && ok || bad "g13: keine Antwort [$(cnt '--es kind status' "$C") von $M]"; halt; ohne_sanft
+}
+
+rauf() { local x; for x in "$@"; do volt "$x"; noch 1; done; }                        # die Spannung steigt langsam, je Messung ein Schritt
+ruhe() { strom 300000 300000; }                                                       # angehalten: Das Kabel versorgt nur das Handy
+t_sanft8() {
+  # g14) gesprungen und angehalten, danach lädt es dort doch normal: Ab der Grenze heißt es wieder "Ladegrenze erreicht"
+  conf "$LG"; mkfake 3990000 4200000 0 Discharging -18000 0; bg 1; bis 10 messungen 2; pumpe; bis 10 zuletzt '--es cable idle .*--es charger trouble$' && ok || bad "g14: Vorbedingung [$(status)]"
+  netz PD_PPS 8800000; ruhe; volt 4100000; bis 10 sagt "resumed at"; strom 1600000 -1500000; bis 10 zuletzt '--es cable charging .*--es extreme ok$'; rauf 4200000 4280000 4350000
+  volt 4420000; bis 10 mal 2 "paused at" "$OUT"; ruhe; volt 4330000; noch 2
+  zuletzt '--es cable limit .*--es extreme ok$' && ok || bad "g14: [$(status)]"; [ "$(cnt 'reason no_input' "$C")" = 1 ] && ok || bad "g14: noch eine Warnung"
+  # ... springt es dann noch einmal, steht die Störung wieder da, ohne zweite Warnung
+  volt 4100000; bis 10 mal 2 "resumed at" "$OUT"; noch 1; strom -18000 0; volt 4540000; bis 10 zuletzt '--es cable idle .*--es charger trouble$' && ok || bad "g14: zweiter Sprung [$(status)]"
+  noch 2; [ "$(cnt 'reason no_input' "$C")" = 1 ] && ok || bad "g14: zweite Warnung beim selben Anstecken"; halt
+  # g15) Ein Schnellladegerät, das auch ohne Hilfsskript gesund lädt: bis zur Grenze, Pause, weiter, abstecken, nie eine Störung
+  mkfake 4000000 4200000 1 Charging 1600000 -1500000; netz PD_PPS 8800000; bg 1; bis 10 messungen 1; rauf 4100000 4200000 4280000 4350000; volt 4420000; bis 10 sagt "paused at"
+  ruhe; volt 4330000; noch 2; zuletzt '--es cable limit .*--es extreme ok$' && ok || bad "g15: Pause [$(status)]"
+  volt 4180000; bis 10 sagt "resumed at"; strom 1600000 -1500000; noch 2; abstecken; netz Unknown 0; noch 2
+  hat '--es charger' || hat no_input && bad "g15: Störung am gesunden Ladegerät [$(grep -- 'charger\|no_input' "$C" | head -2)]" || ok; halt
+}
+
+t_sanft9() {
+  # g16) Zuletzt ohne Kabel gemessen, dann lange am Schnellladegerät geschlafen: Es fließt Strom, also ist der Anstieg kein Sprung
+  conf "$LG"; mkfake 3950000 4200000 0 Discharging -18000 0; bg 2; bis 10 messungen 1; noch 1; netz PD_PPS 8800000; volt 4450000; kabel 2500000 -2500000
+  bis 10 sagt "paused at" && [ "$(cut -d';' -f7 "$LOG" | tail -n +2 | sort -n | uniq | grep -c '')" = 2 ] && ok || bad "g16: Vorbedingung [$(cat "$OUT")] [$(tail -3 "$LOG")]"
+  ruhe; noch 1; zuletzt '--es cable limit .*--es extreme ok$' && ! hat no_input && ok || bad "g16: [$(status)]"; halt
+  # g17) Fehlt die Art des Netzteils zwischendurch, gilt es weiter als dasselbe: Die Störung bleibt, keine zweite Warnung
+  mkfake 3990000 4200000 0 Discharging -18000 0; bg 1; bis 10 messungen 2; pumpe; bis 10 hat 'reason no_input'; noch 1; : > "$C"; netz Unknown 5000000; noch 2; netz PD_PPS 17600000; noch 3
+  hat '--es cable limit' && bad "g17: nennt es zwischendurch Ladegrenze" || ok; zuletzt '--es cable idle .*--es charger trouble$' && ! hat no_input && ok || bad "g17: [$(letzte)]"; halt
+  # g18) Stirbt das Hilfsskript nach einem Sprung und misslingt gerade die Messung: Die Warnung kommt erst mit richtigen Werten
+  mkfake 3990000 4200000 0 Discharging -18000 0; sanft on; bg 1; bis 10 messungen 2; pumpe; bis 10 zuletzt '--es charger gentle'; volt kaputt; bis 10 hat '--ei pct -1'; kill $SP; bis 10 zuletzt '--es gentle stopped$'; sleep 3
+  hat '--es kind warn' && bad "g18: Warnung ohne Messwert [$(letzte)]" || ok
+  volt 4540000; bis 10 hat '--es kind warn --es reason no_input --ei pct [1-9].*--es charger trouble' && ok || bad "g18: keine Warnung [$(letzte)]"; halt; ohne_sanft
+}
+
+frei() { [ "$(ladung)" = "$1" ]; }
+t_sanft10() {
+  # g19) dasselbe mit den Schaltern des Stock-Kernels: Sprung, dann lädt es normal bis zur Grenze
+  conf "$LG"; mkfake 3990000 4200000 0 Discharging -18000 0; mkrestrict 0 3000000; bg 1; bis 10 messungen 2; pumpe
+  bis 10 zuletzt '--es cable idle .*--es charger trouble$' && rstate 1/0 && ok || bad "g19: Sprung [$(status)] [$(rst)]"
+  netz PD_PPS 8800000; ruhe; volt 4100000; bis 10 rstate 0/3000000; strom 1600000 -1500000; bis 10 zuletzt '--es cable charging .*--es extreme ok$'; rauf 4200000 4280000 4350000; volt 4420000; bis 10 rstate 1/0
+  ruhe; volt 4330000; noch 2; zuletzt '--es cable limit .*--es extreme ok$' && ok || bad "g19: Grenze [$(status)]"; halt
+  # g20) Sprung, und das Hilfsskript hat nichts eingestellt: Störung, mit seinem Grund. Beendet: ebenso.
+  mkfake 3990000 4200000 0 Discharging -18000 0; sanft rom; bg 1; bis 10 messungen 2; pumpe
+  for x in rom crash silent; do sanft $x; bis 10 zuletzt "--es cable idle .*--es charger trouble --es gentle $x\$" && ok || bad "g20: $x [$(status)]"; done
+  kill $SP; bis 10 zuletzt '--es charger trouble --es gentle stopped$' && ok || bad "g20: beendet [$(status)]"; halt; ohne_sanft
+  # g21) Das Hilfsskript stirbt im Alarm, und die Ladegrenze ist aus: Nach dem Abstecken gibt die Anzeige das Laden frei. Sonst lüde
+  #      das Handy bis zum Neustart nirgends mehr.
+  treiber_an; conf ''; mkfake 4000000 4200000 1 Charging -17000 300000; netz PD_PPS 17600000; strom_auf 0 7000000; echo 1 > "$NODE"; sanft alarm; bg 1; bis 10 messungen 1; strom_auf 1 0
+  noch 1; kill $SP; bis 10 zuletzt '--es gentle stopped$'; noch 2; frei "0 1/0" && ok || bad "g21: am Schnellladegerät freigegeben [$(ladung)]"
+  abstecken; netz Unknown 0; bis 10 frei "1 0/7000000" && ok || bad "g21: nach dem Abstecken nicht frei [$(ladung)]"; halt; ohne_sanft
+  # ... ohne Hilfsskript bleibt eine fremde Sperre bei ausgeschalteter Ladegrenze, wie sie ist (so war es bisher)
+  mkfake 4000000 4200000; bg 1; bis 10 messungen 1; strom_auf 1 0; noch 3; frei "0 1/0" && ok || bad "g21: fremde Sperre aufgehoben [$(ladung)]"; halt
 }
 
 t_ohne() {

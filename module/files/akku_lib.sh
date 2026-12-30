@@ -259,13 +259,15 @@ fast_charger() {  # <usb_real_type> <kabelspannung mV> – Exit 0 an einem Schne
   is_num "$2" && [ "$2" -gt 6000 ]
 }
 
-voltage_jump() {  # <ocv vorher, leer = keine> <kabel vorher 0|1> <sekunden seither> <ocv> <gerade angehalten 0|1> <grenze mV>
+voltage_jump() {  # <ocv vorher, leer = keine> <kabel vorher 0|1> <sekunden seither> <ocv> <gerade angehalten 0|1> <grenze mV> [<akkustrom mA>]
   # Exit 0, wenn die Spannung an einem Schnellladegerät gesprungen ist, statt langsam zu steigen. Kann das Handy den Akku nicht
   # auslesen, rechnet die Ladesoftware mit festen 4,2 V. Ihre Ladepumpe drückt ihn dann kurz auf bis zu 4,54 V, geladen ist fast nichts
   # (14.12. +265 mV, 30.12. +548 mV, die Anzeige hielt bei rund 70 % an). Normales Laden schafft in einer Messrunde keine 100 mV.
   # Unter 4,20 V zählt ein Sprung nicht: Ein fast leerer Akku erholt sich beim Anstecken um bis zu 200 mV. Hat das Handy am Kabel
-  # geschlafen, sagt der Vergleich nichts.
+  # geschlafen, sagt der Vergleich nichts. Und kommt in derselben Messung Strom im Akku an (negativ), lädt es wirklich: Den Strom der
+  # Pumpe sieht diese Messstelle nicht, bei allen aufgezeichneten Sprüngen gab der Akku dort ab.
   [ -n "$1" ] || return 1
+  [ "${7:-0}" -gt -50 ] || return 1
   [ "$2" != 1 ] || [ "$3" -le 180 ] || return 1
   { [ "$4" -ge 4200 ] && [ $(( $4 - $1 )) -ge 200 ]; } || { [ "$5" = 1 ] && [ "$1" -le $(( $6 - 100 )) ]; }
 }
