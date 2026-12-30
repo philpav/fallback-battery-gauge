@@ -54,6 +54,44 @@ class UpdateTest {
 
     @Test fun warn_unknownReason_isLow() = assertEquals(Reason.LOW, (parseUpdate("warn", 15, 3713, null, "x", null, null) as Update.Warn).reason)
 
+    // v11: what the script says about a fast charger
+    private fun status(cable: String, charger: String?) =
+        parseUpdate("status", 70, 3980, cable, null, null, null, "off", charger, "on") as Update.Status
+
+    @Test fun status_charger() {
+        assertEquals(Charger.GENTLE, status("charging", "gentle").charger)
+        assertEquals(Charger.TROUBLE, status("idle", "trouble").charger)
+        assertEquals(Charger.ALARM, status("idle", "alarm").charger)
+        assertEquals(Charger.NORMAL, status("idle", null).charger) // nothing special, or module v10 and older
+        assertEquals(Charger.NORMAL, status("idle", "x").charger)
+    }
+
+    @Test fun status_cableText() {
+        assertEquals(R.string.cable_none, status("none", null).cableText())
+        assertEquals(R.string.cable_charging, status("charging", null).cableText())
+        assertEquals(R.string.cable_idle, status("idle", null).cableText())
+        assertEquals(R.string.cable_limit, status("limit", null).cableText())
+        assertEquals(R.string.charger_trouble, status("idle", "trouble").cableText())
+        assertEquals(R.string.charger_alarm, status("idle", "alarm").cableText())
+    }
+
+    // "Charging gently" only while it really charges. At the charge limit it says so, like at any other charger.
+    @Test fun status_cableText_gentle() {
+        assertEquals(R.string.charger_gentle, status("charging", "gentle").cableText())
+        assertEquals(R.string.cable_limit, status("limit", "gentle").cableText())
+        assertEquals(R.string.cable_idle, status("idle", "gentle").cableText())
+    }
+
+    // Re-plugging the cable does not help there, so the advice is another one. It names the switch only where it is off.
+    @Test fun warn_noInput_atFastCharger() {
+        fun warn(charger: String?, gentle: String?) =
+            parseUpdate("warn", 70, 3990, null, "no_input", null, null, null, charger, gentle) as Update.Warn
+        assertEquals(Update.Warn(Reason.NO_INPUT, 70, 3990), warn(null, null))
+        assertEquals(Update.Warn(Reason.NO_INPUT, 70, 3990, Charger.TROUBLE, gentleOff = false), warn("trouble", null))
+        assertEquals(Update.Warn(Reason.NO_INPUT, 70, 3990, Charger.TROUBLE, gentleOff = false), warn("trouble", "rom"))
+        assertEquals(Update.Warn(Reason.NO_INPUT, 70, 3990, Charger.TROUBLE, gentleOff = true), warn("trouble", "off"))
+    }
+
     // v8: the charge limit cannot work on this device. A kind of its own, because app v7 ignores unknown kinds.
     @Test fun notice_limitUnsupported() = assertEquals(
         Update.Notice(NoticeReason.LIMIT_UNSUPPORTED, 95, 4420),

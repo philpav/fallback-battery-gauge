@@ -3,6 +3,7 @@ package io.github.philpav.fallbackbatterygauge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
@@ -71,11 +72,31 @@ class StringsTest {
         val nodes = doc.getElementsByTagName("Switch")
         val switches = (0 until nodes.length).map { nodes.item(it).attributes }
         val ids = switches.map { it.getNamedItem("android:id").nodeValue.substringAfter('/') }
-        assertEquals(listOf("charge_limit", "shutdown", "saver_now", "extreme_now", "saver", "extreme"), ids)
+        assertEquals(listOf("charge_limit", "gentle", "shutdown", "saver_now", "extreme_now", "saver", "extreme"), ids)
         for (id in listOf("saver_now", "extreme_now")) {
             assertEquals(id, "false", switches[ids.indexOf(id)].getNamedItem("android:saveEnabled")?.nodeValue)
         }
         assertTrue("@string/settings_now_info" in File("src/main/res/layout/activity_settings.xml").readText())
+    }
+
+    /** v11: the warning sends the user to a switch, so both must use the same name. The question before turning it off, too. */
+    @Test fun oneNameForGentleCharging() {
+        val names = mapOf("values" to "gentle charging", "values-de" to "ruhiges Laden", "values-zh-rCN" to "平稳充电")
+        for (l in languages) for (key in listOf("settings_gentle", "warn_fast_off_text", "gentle_off_dialog")) {
+            val text = strings(l).getValue(key)
+            assertTrue("$key in $l: $text", text.contains(names.getValue(l), ignoreCase = true))
+        }
+    }
+
+    /** v11: most devices have no helper for gentle charging. The section must stay hidden until the script reports on it. */
+    @Test fun gentleSectionStartsHidden() {
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/res/layout/activity_settings.xml"))
+        val nodes = doc.getElementsByTagName("LinearLayout")
+        val section = (0 until nodes.length).map { nodes.item(it) as Element }
+            .single { it.getAttribute("android:id").substringAfter('/') == "gentle_section" }
+        assertEquals("gone", section.getAttribute("android:visibility"))
+        val texts = section.getElementsByTagName("*").let { l -> (0 until l.length).map { (l.item(it) as Element).getAttribute("android:text") } }
+        assertTrue("$texts", "@string/settings_gentle" in texts && "@string/settings_gentle_info" in texts)
     }
 
     @Test fun appNames() {

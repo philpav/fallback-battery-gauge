@@ -12,17 +12,36 @@ enum class NoticeReason { LIMIT_UNSUPPORTED, LIMIT_FAILED, EXTREME_APP_MISSING }
 /** Whether the charge limit can work on this device; the script says so in every status (v8). */
 enum class LimitState { OK, UNSUPPORTED, FAILED }
 
+/**
+ * What the script says about a fast charger (v11). GENTLE: gentle charging is active there. TROUBLE: the battery voltage jumped
+ * or no current arrives. ALARM: the helper for gentle charging wants it unplugged.
+ */
+enum class Charger { NORMAL, GENTLE, TROUBLE, ALARM }
+
 /** Short advice shown in the status title. */
 enum class Verdict { NO_NEED, SOON, NOW }
 
 /** Display model of one broadcast from the script. */
 sealed interface Update {
     /** Regular reading; [pct] and [mv] are -1 when the reading failed. */
-    data class Status(val pct: Int, val mv: Int, val cable: Cable, val stage: Stage = Stage.OFF) : Update {
+    data class Status(
+        val pct: Int,
+        val mv: Int,
+        val cable: Cable,
+        val stage: Stage = Stage.OFF,
+        val charger: Charger = Charger.NORMAL,
+    ) : Update {
         val failed: Boolean get() = pct !in 0..100 || mv <= 0
     }
 
-    data class Warn(val reason: Reason, val pct: Int, val mv: Int) : Update
+    /** [gentleOff]: this device has gentle charging, but the user turned it off (v11). */
+    data class Warn(
+        val reason: Reason,
+        val pct: Int,
+        val mv: Int,
+        val charger: Charger = Charger.NORMAL,
+        val gentleOff: Boolean = false,
+    ) : Update
 
     /** A hint that alerts like a warning, for example that the charge limit cannot work here (v8). */
     data class Notice(val reason: NoticeReason, val pct: Int, val mv: Int) : Update
@@ -46,13 +65,15 @@ fun parseUpdate(
     title: String?,
     text: String?,
     saver: String? = null,
+    charger: String? = null,
+    gentle: String? = null,
 ): Update? =
     when (kind) {
         "cancel" -> Update.Cancel
         "status", "warn" -> when {
             title != null -> Update.Legacy(kind == "warn", pct, title, text ?: "")
-            kind == "status" -> Update.Status(pct, mv, parseCable(cable), parseStage(saver))
-            else -> Update.Warn(parseReason(reason), pct, mv)
+            kind == "status" -> Update.Status(pct, mv, parseCable(cable), parseStage(saver), parseCharger(charger))
+            else -> Update.Warn(parseReason(reason), pct, mv, parseCharger(charger), parseGentleState(gentle) == GentleState.OFF)
         }
         // v8. An unknown reason is ignored: a wrong hint would be worse than none.
         "notice" -> parseNoticeReason(reason)?.let { Update.Notice(it, pct, mv) }
@@ -64,6 +85,13 @@ private fun parseCable(cable: String?): Cable = when (cable) {
     "idle" -> Cable.IDLE
     "limit" -> Cable.LIMIT
     else -> Cable.NONE
+}
+
+private fun parseCharger(charger: String?): Charger = when (charger) {
+    "gentle" -> Charger.GENTLE
+    "trouble" -> Charger.TROUBLE
+    "alarm" -> Charger.ALARM
+    else -> Charger.NORMAL
 }
 
 private fun parseReason(reason: String?): Reason = when (reason) {
@@ -87,6 +115,18 @@ fun parseLimitState(limit: String?): LimitState? = when (limit) {
     "unsupported" -> LimitState.UNSUPPORTED
     "failed" -> LimitState.FAILED
     else -> null
+}
+
+/** The part of the status text about cable and charger. */
+fun Update.Status.cableText(): Int = when (charger) {
+    Charger.TROUBLE -> R.string.charger_trouble
+    Charger.ALARM -> R.string.charger_alarm
+    Charger.NORMAL, Charger.GENTLE -> when (cable) {
+        Cable.NONE -> R.string.cable_none
+        Cable.CHARGING -> if (charger == Charger.GENTLE) R.string.charger_gentle else R.string.cable_charging
+        Cable.IDLE -> R.string.cable_idle
+        Cable.LIMIT -> R.string.cable_limit
+    }
 }
 
 fun verdict(pct: Int): Verdict = when {

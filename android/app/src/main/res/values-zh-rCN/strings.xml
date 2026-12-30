@@ -17,6 +17,9 @@
     <string name="cable_charging">正在充电</string>
     <string name="cable_idle">已连接，但未充电</string>
     <string name="cable_limit">已达充电上限，未充电</string>
+    <string name="charger_gentle">正在用快充充电器平稳充电</string>
+    <string name="charger_trouble">快充充电器充电异常</string>
+    <string name="charger_alarm">请拔下快充充电器</string>
     <string name="failed_title">电量：读取失败</string>
     <string name="failed_text">传感器不可读 · %1$s</string>
     <string name="warn_low_title">电量即将耗尽：约 %1$d%%</string>
@@ -29,6 +32,9 @@
     <string name="warn_empty_noshutdown_text">自动关机已关闭 · %1$s · %2$s</string>
     <string name="warn_no_input_title">未在充电：请重新插拔充电线</string>
     <string name="warn_no_input_text">已检测到充电线，但没有电流 · %1$s · %2$s</string>
+    <string name="warn_fast_title">此快充充电器无法正常充电</string>
+    <string name="warn_fast_text">请使用普通充电器或电脑 · %1$s · %2$s</string>
+    <string name="warn_fast_off_text">请在应用中开启平稳充电，或使用普通充电器 · %1$s · %2$s</string>
     <string name="notice_limit_unsupported_title">此设备不支持充电上限</string>
     <string name="notice_limit_unsupported_text">内核没有充电开关，电池会充满 · %1$s</string>
     <string name="notice_limit_failed_title">充电上限无效：充电没有停止</string>
@@ -39,6 +45,17 @@
     <string name="settings_charge_limit_unsupported">此设备不可用：内核没有充电开关。</string>
     <string name="settings_charge_limit_failed">在此设备上没有生效：充电没有停止。如需重试，请关闭充电上限，等待一分钟后再开启。</string>
     <string name="settings_charge_limit_at">停止充电于</string>
+    <string name="settings_gentle">使用快充充电器时平稳充电</string>
+    <string name="settings_gentle_info">手机无法读取这块电池，因此快充充电器只能断断续续地为它充电，或者完全充不进电。开启后，手机会以不超过 3 A 的电流平稳充电。普通充电器和电脑的充电方式不变。</string>
+    <string name="gentle_active">已启用，适用于此 ROM。</string>
+    <string name="gentle_off">已关闭。请勿使用快充充电器。</string>
+    <string name="gentle_ending">在你拔下快充充电器或重启手机之前仍然有效。</string>
+    <string name="gentle_checking">正在检查…</string>
+    <string name="gentle_rom">不适用于此 ROM。请勿使用快充充电器。</string>
+    <string name="gentle_crash">崩溃后已停用。请勿使用快充充电器。</string>
+    <string name="gentle_silent">充电软件没有响应。目前请勿使用快充充电器。</string>
+    <string name="gentle_alarm">警报：请拔下快充充电器。</string>
+    <string name="gentle_stopped">目前没有运行。请勿使用快充充电器。重启手机通常可以解决。</string>
     <string name="settings_shutdown">电量耗尽时关机</string>
     <string name="settings_shutdown_at">关机电压</string>
     <string name="settings_old_module">省电功能需要 9 或更高版本的模块。请更新模块。</string>
@@ -64,8 +81,9 @@
     <string name="hint_no_answer">模块没有响应</string>
     <string name="settings_language">更改语言</string>
     <string name="shutdown_off_dialog">关闭后，手机将一直运行到约 2.8 V 后强制断电。仍要关闭吗？</string>
-    <string name="shutdown_off_confirm">关闭</string>
-    <string name="shutdown_off_cancel">取消</string>
+    <string name="gentle_off_dialog">关闭平稳充电后，快充充电器只能断断续续地充电或完全充不进电，电池电压也可能短时过高。之后请只使用普通充电器或电脑。仍要关闭吗？</string>
+    <string name="off_confirm">关闭</string>
+    <string name="off_cancel">取消</string>
     <string name="option_charge_limit">≈%1$d%% (%2$s)</string>
     <string name="option_level">%1$d%%</string>
 </resources>

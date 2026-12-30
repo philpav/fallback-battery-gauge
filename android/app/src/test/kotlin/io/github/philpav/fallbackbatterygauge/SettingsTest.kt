@@ -8,13 +8,13 @@ import org.junit.Test
 import java.util.Locale
 
 class SettingsTest {
-    @Test fun defaults() = assertEquals(Settings(false, 4300, true, 3400, false, 20, false, 10, false, 0, false, 0), Settings())
+    @Test fun defaults() = assertEquals(Settings(false, 4300, true, 3400, false, 20, false, 10, false, 0, false, 0, true), Settings())
 
     @Test fun roundTrip() {
         val s = Settings(
             chargeLimitEnabled = true, chargeLimitMv = 4240, shutdownEnabled = false, shutdownMv = 3350,
             saverEnabled = true, saverPct = 35, extremeEnabled = true, extremePct = 5, extremeRequest = true, extremeRequestId = 1798236000,
-            saverRequest = true, saverRequestId = 1798236007,
+            saverRequest = true, saverRequestId = 1798236007, gentleEnabled = false,
         )
         assertEquals(s, parseSettings(s.toConf()))
     }
@@ -22,7 +22,7 @@ class SettingsTest {
     @Test fun toConf_format() = assertEquals(
         "charge_limit_enabled=0\ncharge_limit_mv=4300\nshutdown_enabled=1\nshutdown_mv=3400\n" +
             "saver_enabled=0\nsaver_pct=20\nextreme_enabled=0\nextreme_pct=10\nextreme_request=0\nextreme_request_id=0\n" +
-            "saver_request=0\nsaver_request_id=0\n",
+            "saver_request=0\nsaver_request_id=0\ngentle_enabled=1\n",
         Settings().toConf(),
     )
 
@@ -94,6 +94,13 @@ class SettingsTest {
     @Test fun saverRequest_missingInSettingsOfV9() {
         val s = parseSettings("saver_enabled=1\nsaver_pct=40\nextreme_enabled=0\nextreme_pct=10\nextreme_request=1\nextreme_request_id=1798236000\n")
         assertEquals(Settings(saverEnabled = true, saverPct = 40, extremeRequest = true, extremeRequestId = 1798236000), s)
+    }
+
+    // v11: gentle charging protects the battery. Only a clear "0" turns it off, not a file written by app v10 or a broken one.
+    @Test fun gentle_offOnlyWhenSaid() {
+        assertTrue(parseSettings("saver_request=0\nsaver_request_id=0\n").gentleEnabled)
+        assertTrue(parseSettings("gentle_enabled=2").gentleEnabled)
+        assertFalse(parseSettings("gentle_enabled=0\n").gentleEnabled)
     }
 
     // The app language may be unreadable before the first unlock: fall back to the phone language.

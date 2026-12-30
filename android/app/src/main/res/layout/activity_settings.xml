@@ -45,6 +45,50 @@
             android:layout_marginVertical="16dp"
             android:background="?android:attr/listDivider" />
 
+        <!-- v11: only on devices with the helper for gentle charging (see the readme), hidden until the script reports on it -->
+        <LinearLayout
+            android:id="@+id/gentle_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <Switch
+                android:id="@+id/gentle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/settings_gentle"
+                android:textAppearance="?android:attr/textAppearanceMedium" />
+
+            <!-- What really applies: one of the two lines, the red one when a fast charger should not be used -->
+            <TextView
+                android:id="@+id/gentle_state"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/gentle_problem"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:textColor="?android:attr/colorError"
+                android:visibility="gone" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_gentle_info" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="16dp"
+                android:background="?android:attr/listDivider" />
+        </LinearLayout>
+
         <Switch
             android:id="@+id/shutdown"
             android:layout_width="match_parent"

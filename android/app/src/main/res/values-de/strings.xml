@@ -16,6 +16,9 @@
     <string name="cable_charging">lädt</string>
     <string name="cable_idle">Kabel steckt, lädt NICHT</string>
     <string name="cable_limit">Ladegrenze erreicht, lädt nicht</string>
+    <string name="charger_gentle">lädt ruhig am Schnellladegerät</string>
+    <string name="charger_trouble">Schnellladegerät lädt nicht richtig</string>
+    <string name="charger_alarm">Schnellladegerät bitte abstecken</string>
     <string name="failed_title">Akku: Messung fehlgeschlagen</string>
     <string name="failed_text">Sensor nicht lesbar · %1$s</string>
     <string name="warn_low_title">Akku fast leer: ca. %1$d %%</string>
@@ -28,6 +31,9 @@
     <string name="warn_empty_noshutdown_text">Automatisches Herunterfahren ist aus · %1$s · %2$s</string>
     <string name="warn_no_input_title">Laden funktioniert nicht: Kabel neu anstecken</string>
     <string name="warn_no_input_text">Kabel erkannt, aber es fließt kein Strom · %1$s · %2$s</string>
+    <string name="warn_fast_title">Dieses Schnellladegerät lädt nicht richtig</string>
+    <string name="warn_fast_text">Bitte ein einfaches Ladegerät oder den Computer nehmen · %1$s · %2$s</string>
+    <string name="warn_fast_off_text">Ruhiges Laden in der App einschalten oder ein einfaches Ladegerät nehmen · %1$s · %2$s</string>
     <string name="notice_limit_unsupported_title">Ladegrenze auf diesem Gerät nicht verfügbar</string>
     <string name="notice_limit_unsupported_text">Dem Kernel fehlt der Ladeschalter, der Akku lädt bis voll · %1$s</string>
     <string name="notice_limit_failed_title">Ladegrenze wirkt nicht: Laden wurde nicht angehalten</string>
@@ -38,6 +44,17 @@
     <string name="settings_charge_limit_unsupported">Auf diesem Gerät nicht verfügbar: Dem Kernel fehlt der Ladeschalter.</string>
     <string name="settings_charge_limit_failed">Hat auf diesem Gerät nicht gewirkt: Das Laden wurde nicht angehalten. Für einen neuen Versuch die Grenze ausschalten, eine Minute warten und wieder einschalten.</string>
     <string name="settings_charge_limit_at">Laden anhalten bei</string>
+    <string name="settings_gentle">Ruhiges Laden am Schnellladegerät</string>
+    <string name="settings_gentle_info">Das Handy kann diesen Akku nicht auslesen. Schnellladegeräte laden ihn deshalb stoßweise oder gar nicht. Ist der Schalter an, lädt es dort gleichmäßig mit höchstens 3 A. Einfache Ladegeräte und der Computer laden wie immer.</string>
+    <string name="gentle_active">Aktiv, passt zu diesem ROM.</string>
+    <string name="gentle_off">Aus. Bitte kein Schnellladegerät benutzen.</string>
+    <string name="gentle_ending">Bleibt aktiv, bis du das Schnellladegerät absteckst oder das Handy neu startest.</string>
+    <string name="gentle_checking">Wird geprüft …</string>
+    <string name="gentle_rom">Passt nicht zu diesem ROM. Bitte kein Schnellladegerät benutzen.</string>
+    <string name="gentle_crash">Nach einem Absturz abgeschaltet. Bitte kein Schnellladegerät benutzen.</string>
+    <string name="gentle_silent">Die Ladesoftware antwortet nicht. Bitte gerade kein Schnellladegerät benutzen.</string>
+    <string name="gentle_alarm">Alarm: Schnellladegerät bitte abstecken.</string>
+    <string name="gentle_stopped">Läuft gerade nicht. Bitte kein Schnellladegerät benutzen. Ein Neustart des Handys hilft meist.</string>
     <string name="settings_shutdown">Bei leerem Akku herunterfahren</string>
     <string name="settings_shutdown_at">Herunterfahren bei</string>
     <string name="settings_old_module">Zum Sparen braucht es das Modul ab Version 9. Bitte das Modul aktualisieren.</string>
@@ -63,8 +80,9 @@
     <string name="hint_no_answer">Modul antwortet nicht</string>
     <string name="settings_language">Sprache ändern</string>
     <string name="shutdown_off_dialog">Ohne Herunterfahren läuft das Handy bis etwa 2,8 V und geht dann hart aus. Trotzdem ausschalten?</string>
-    <string name="shutdown_off_confirm">Ausschalten</string>
-    <string name="shutdown_off_cancel">Abbrechen</string>
+    <string name="gentle_off_dialog">Ohne ruhiges Laden lädt das Handy am Schnellladegerät stoßweise oder gar nicht, und die Spannung im Akku kann dabei kurz zu hoch werden. Benutze dann nur einfache Ladegeräte oder den Computer. Trotzdem ausschalten?</string>
+    <string name="off_confirm">Ausschalten</string>
+    <string name="off_cancel">Abbrechen</string>
     <string name="option_charge_limit">≈%1$d %% (%2$s)</string>
     <string name="option_level">%1$d %%</string>
 </resources>

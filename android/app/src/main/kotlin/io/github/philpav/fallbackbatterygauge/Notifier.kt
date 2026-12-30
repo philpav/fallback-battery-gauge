@@ -90,14 +90,6 @@ object Notifier {
                             Verdict.NOW -> R.string.verdict_now
                         },
                     )
-                    val cable = ctx.getString(
-                        when (u.cable) {
-                            Cable.NONE -> R.string.cable_none
-                            Cable.CHARGING -> R.string.cable_charging
-                            Cable.IDLE -> R.string.cable_idle
-                            Cable.LIMIT -> R.string.cable_limit
-                        },
-                    )
                     val stage = when (u.stage) {
                         Stage.OFF -> ""
                         Stage.ON -> " · " + ctx.getString(R.string.stage_saver)
@@ -106,7 +98,7 @@ object Notifier {
                     Triple(
                         STATUS_CHANNEL,
                         ctx.getString(R.string.status_title, u.pct, verdict),
-                        ctx.getString(R.string.status_text, volt(u.mv), cable, time) + stage,
+                        ctx.getString(R.string.status_text, volt(u.mv), ctx.getString(u.cableText()), time) + stage,
                     )
                 }
             is Update.Warn -> when (u.reason) {
@@ -130,11 +122,20 @@ object Notifier {
                     ctx.getString(R.string.warn_empty_noshutdown_title),
                     ctx.getString(R.string.warn_empty_noshutdown_text, volt(u.mv), time),
                 )
-                Reason.NO_INPUT -> Triple(
-                    WARN_CHANNEL,
-                    ctx.getString(R.string.warn_no_input_title),
-                    ctx.getString(R.string.warn_no_input_text, volt(u.mv), time),
-                )
+                // v11: at a fast charger, re-plugging the cable does not help
+                Reason.NO_INPUT -> if (u.charger == Charger.TROUBLE) {
+                    Triple(
+                        WARN_CHANNEL,
+                        ctx.getString(R.string.warn_fast_title),
+                        ctx.getString(if (u.gentleOff) R.string.warn_fast_off_text else R.string.warn_fast_text, volt(u.mv), time),
+                    )
+                } else {
+                    Triple(
+                        WARN_CHANNEL,
+                        ctx.getString(R.string.warn_no_input_title),
+                        ctx.getString(R.string.warn_no_input_text, volt(u.mv), time),
+                    )
+                }
             }
             is Update.Notice -> when (u.reason) {
                 NoticeReason.LIMIT_UNSUPPORTED -> Triple(

@@ -23,6 +23,8 @@ data class Settings(
     // v10: battery saver by hand, too
     val saverRequest: Boolean = false,
     val saverRequestId: Long = 0,
+    // v11: gentle charging at fast chargers. On unless turned off: that is the state that protects the battery
+    val gentleEnabled: Boolean = true,
 )
 
 /** The two modes that can be turned on and off by hand. */
@@ -59,7 +61,8 @@ fun Settings.toConf(): String =
         "extreme_request=${if (extremeRequest) 1 else 0}\n" +
         "extreme_request_id=$extremeRequestId\n" +
         "saver_request=${if (saverRequest) 1 else 0}\n" +
-        "saver_request_id=$saverRequestId\n"
+        "saver_request_id=$saverRequestId\n" +
+        "gentle_enabled=${if (gentleEnabled) 1 else 0}\n"
 
 /** Missing, invalid or unoffered values fall back to the default, field by field. */
 fun parseSettings(text: String?): Settings {
@@ -87,6 +90,7 @@ fun parseSettings(text: String?): Settings {
         extremeRequestId = number("extreme_request_id", d.extremeRequestId),
         saverRequest = flag("saver_request", d.saverRequest),
         saverRequestId = number("saver_request_id", d.saverRequestId),
+        gentleEnabled = flag("gentle_enabled", d.gentleEnabled),
     )
 }
 

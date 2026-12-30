@@ -9,17 +9,20 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CompoundButton
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import android.provider.Settings as SystemSettings
 
-/** The app's only screen (opened from the app icon): charge limit, shutdown, power saving and language. */
+/** The app's only screen (opened from the app icon): charge limit, gentle charging, shutdown, power saving and language. */
 class SettingsActivity : Activity() {
     private lateinit var settings: Settings
 
@@ -33,6 +36,15 @@ class SettingsActivity : Activity() {
             renderSaver()
         }
     }
+
+    // v11: the switch for gentle charging shows what the user wants, the line below it what the script reports.
+    private val handler = Handler(Looper.getMainLooper())
+    private var gentleLate = false
+    private val gentleTimeout = Runnable {
+        gentleLate = true
+        renderGentle()
+    }
+    private val statusArrived: () -> Unit = { renderGentle() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,6 +64,17 @@ class SettingsActivity : Activity() {
         }
         limitAt.onItemSelectedListener = onSelected { i -> save { it.copy(chargeLimitMv = CHARGE_LIMIT_OPTIONS[i].first) } }
 
+        val gentle = findViewById<Switch>(R.id.gentle)
+        gentle.isChecked = settings.gentleEnabled
+        gentle.setOnCheckedChangeListener { button, on ->
+            if (on) {
+                wantGentle(true)
+            } else if (settings.gentleEnabled) {
+                // Without it a fast charger can push the battery voltage too high.
+                askBeforeTurningOff(button, R.string.gentle_off_dialog) { wantGentle(false) }
+            }
+        }
+
         val shutdown = findViewById<Switch>(R.id.shutdown)
         val shutdownAt = findViewById<Spinner>(R.id.shutdown_at)
         shutdownAt.adapter = adapter(SHUTDOWN_OPTIONS_MV.map { formatVolt(it, sep) })
@@ -63,17 +86,11 @@ class SettingsActivity : Activity() {
                 save { it.copy(shutdownEnabled = true) }
                 shutdownAt.isEnabled = true
             } else if (settings.shutdownEnabled) {
-                // Turning it off lets the phone run until it cuts out hard: ask first.
-                val revert = { button.isChecked = true }
-                AlertDialog.Builder(this)
-                    .setMessage(R.string.shutdown_off_dialog)
-                    .setPositiveButton(R.string.shutdown_off_confirm) { _, _ ->
-                        save { it.copy(shutdownEnabled = false) }
-                        shutdownAt.isEnabled = false
-                    }
-                    .setNegativeButton(R.string.shutdown_off_cancel) { _, _ -> revert() }
-                    .setOnCancelListener { revert() }
-                    .show()
+                // Without it the phone runs until it cuts out hard.
+                askBeforeTurningOff(button, R.string.shutdown_off_dialog) {
+                    save { it.copy(shutdownEnabled = false) }
+                    shutdownAt.isEnabled = false
+                }
             }
         }
         shutdownAt.onItemSelectedListener = onSelected { i -> save { it.copy(shutdownMv = SHUTDOWN_OPTIONS_MV[i]) } }
@@ -114,17 +131,22 @@ class SettingsActivity : Activity() {
         super.onStart()
         plugged = registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED)).isPlugged()
         request.start()
+        StatusListeners.add(statusArrived)
+        waitForGentle()
     }
 
     override fun onStop() {
         unregisterReceiver(battery)
         request.stop()
+        StatusListeners.remove(statusArrived)
+        handler.removeCallbacks(gentleTimeout)
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
         renderSaver()
+        renderGentle()
         // Back from Google's list? Writing the file wakes the script, and it looks at the list again right away.
         if (SaverStateStore.read(this)?.extreme == ExtremeSupport.APP_MISSING) SettingsStore.write(this, SettingsStore.read(this))
         // v8: the script reports every minute whether the charge limit can work on this device.
@@ -140,6 +162,31 @@ class SettingsActivity : Activity() {
             hint.setText(text)
             hint.visibility = View.VISIBLE
         }
+    }
+
+    private fun wantGentle(on: Boolean) {
+        // A cancelled dialog puts the switch back; nothing has changed then.
+        if (settings.gentleEnabled == on) return
+        save { it.copy(gentleEnabled = on) }
+        waitForGentle()
+        renderGentle()
+    }
+
+    /** From now on the helper has the usual time to do what the switch says, before the line calls it "not responding". */
+    private fun waitForGentle() {
+        gentleLate = false
+        handler.removeCallbacks(gentleTimeout)
+        handler.postDelayed(gentleTimeout, ANSWER_TIMEOUT_MS)
+    }
+
+    private fun renderGentle() {
+        val report = GentleStateStore.read(this)
+        show(R.id.gentle_section, report != null)
+        if (report == null) return
+        val line = gentleLine(settings.gentleEnabled, report.stateIn(GentleStateStore.bootCount(this)), gentleLate)
+        show(R.id.gentle_state, !line.problem)
+        show(R.id.gentle_problem, line.problem)
+        findViewById<TextView>(if (line.problem) R.id.gentle_problem else R.id.gentle_state).setText(line.text())
     }
 
     private fun renderSaver() {
@@ -175,6 +222,17 @@ class SettingsActivity : Activity() {
 
     private fun show(id: Int, visible: Boolean) {
         findViewById<View>(id).visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    /** For switches that protect the battery. */
+    private fun askBeforeTurningOff(switch: CompoundButton, question: Int, turnOff: () -> Unit) {
+        val revert = { switch.isChecked = true }
+        AlertDialog.Builder(this)
+            .setMessage(question)
+            .setPositiveButton(R.string.off_confirm) { _, _ -> turnOff() }
+            .setNegativeButton(R.string.off_cancel) { _, _ -> revert() }
+            .setOnCancelListener { revert() }
+            .show()
     }
 
     private fun save(change: (Settings) -> Settings) {

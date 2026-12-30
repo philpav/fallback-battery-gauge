@@ -17,6 +17,9 @@
     <string name="cable_charging">charging</string>
     <string name="cable_idle">plugged in, NOT charging</string>
     <string name="cable_limit">charge limit reached, not charging</string>
+    <string name="charger_gentle">charging gently at the fast charger</string>
+    <string name="charger_trouble">fast charger not charging properly</string>
+    <string name="charger_alarm">please unplug the fast charger</string>
     <string name="failed_title">Battery: reading failed</string>
     <string name="failed_text">sensor not readable · %1$s</string>
     <string name="warn_low_title">Battery almost empty: approx. %1$d%%</string>
@@ -29,6 +32,9 @@
     <string name="warn_empty_noshutdown_text">Automatic shutdown is off · %1$s · %2$s</string>
     <string name="warn_no_input_title">Charging not working: re-plug the cable</string>
     <string name="warn_no_input_text">Cable detected, but no current flows · %1$s · %2$s</string>
+    <string name="warn_fast_title">This fast charger does not charge properly</string>
+    <string name="warn_fast_text">Please use a simple charger or a computer · %1$s · %2$s</string>
+    <string name="warn_fast_off_text">Turn on gentle charging in the app or use a simple charger · %1$s · %2$s</string>
     <string name="notice_limit_unsupported_title">Charge limit not available on this device</string>
     <string name="notice_limit_unsupported_text">The kernel has no charging switch, the battery charges to full · %1$s</string>
     <string name="notice_limit_failed_title">Charge limit not working: charging did not stop</string>
@@ -39,6 +45,17 @@
     <string name="settings_charge_limit_unsupported">Not available on this device: the kernel has no charging switch.</string>
     <string name="settings_charge_limit_failed">Did not work on this device: charging did not stop. To try again, turn the limit off, wait a minute, then turn it on.</string>
     <string name="settings_charge_limit_at">Stop charging at</string>
+    <string name="settings_gentle">Gentle charging at fast chargers</string>
+    <string name="settings_gentle_info">The phone cannot read this battery. Fast chargers therefore charge it in bursts or not at all. With this switch on, it charges there steadily, at 3 A at most. Simple chargers and the computer charge as usual.</string>
+    <string name="gentle_active">Active, fits this ROM.</string>
+    <string name="gentle_off">Off. Please do not use a fast charger.</string>
+    <string name="gentle_ending">Stays active until you unplug the fast charger or restart the phone.</string>
+    <string name="gentle_checking">Checking…</string>
+    <string name="gentle_rom">Does not fit this ROM. Please do not use a fast charger.</string>
+    <string name="gentle_crash">Turned off after a crash. Please do not use a fast charger.</string>
+    <string name="gentle_silent">The charging software is not responding. Please do not use a fast charger right now.</string>
+    <string name="gentle_alarm">Alarm: please unplug the fast charger.</string>
+    <string name="gentle_stopped">Not running at the moment. Please do not use a fast charger. Restarting the phone usually helps.</string>
     <string name="settings_shutdown">Shut down when empty</string>
     <string name="settings_shutdown_at">Shut down at</string>
     <string name="settings_old_module">Power saving needs module version 9 or newer. Please update the module.</string>
@@ -64,8 +81,9 @@
     <string name="hint_no_answer">Module not responding</string>
     <string name="settings_language">Change language</string>
     <string name="shutdown_off_dialog">Without shutdown the phone runs to about 2.8 V and then cuts out hard. Turn off anyway?</string>
-    <string name="shutdown_off_confirm">Turn off</string>
-    <string name="shutdown_off_cancel">Cancel</string>
+    <string name="gentle_off_dialog">Without gentle charging, the phone charges in bursts or not at all at a fast charger, and the battery voltage can briefly get too high. Then use only simple chargers or a computer. Turn off anyway?</string>
+    <string name="off_confirm">Turn off</string>
+    <string name="off_cancel">Cancel</string>
     <string name="option_charge_limit">≈%1$d%% (%2$s)</string>
     <string name="option_level">%1$d%%</string>
 </resources>
