@@ -68,11 +68,14 @@ fmt_volt() {      # <mv> -> "4.02 V" (nur für --once; die App formatiert selbst
   echo "$(( c / 100 )).$(printf '%02d' $(( c % 100 ))) V"
 }
 
-proc_is() {       # <pid-datei> <name> – Exit 0 nur, wenn die PID darin ein Prozess mit <name> in der Kommandozeile ist
-  local p; p=$(cat "$1" 2>/dev/null)
-  is_num "$p" || return 1
-  if [ -r "/proc/$p/cmdline" ]; then grep -q "$2" "/proc/$p/cmdline" 2>/dev/null
-  else ps -p "$p" -o command= 2>/dev/null | grep -q "$2"; fi
+pid_is() {        # <pid> <name> – Exit 0 nur, wenn die PID ein Prozess mit <name> in der Kommandozeile ist
+  is_num "$1" || return 1
+  if [ -r "/proc/$1/cmdline" ]; then grep -q "$2" "/proc/$1/cmdline" 2>/dev/null
+  else ps -p "$1" -o command= 2>/dev/null | grep -q "$2"; fi
+}
+
+proc_is() {       # <pid-datei> <name> – dasselbe für die PID in einer Datei
+  pid_is "$(cat "$1" 2>/dev/null)" "$2"
 }
 
 akku_running() {  # <pid-datei> – Exit 0 nur, wenn die PID darin wirklich die Akkuanzeige ist
@@ -123,16 +126,20 @@ charge_action() { # <an 0|1> <grenze mV> <ocv mV> <kabel 0|1> <angehalten 0|1> -
   else echo keep; fi
 }
 
-charge_set() {    # <schalter> <0|1> – schreiben und zurücklesen; Exit 0 nur, wenn beides gelingt
+charge_put() {    # <schalter> <0|1> – nur schreiben; Exit 0, wenn der Treiber es annimmt
   { echo "$2" > "$1"; } 2>/dev/null || return 1
-  [ "$(cat "$1" 2>/dev/null)" = "$2" ]
+}
+
+charge_set() {    # <schalter> <0|1> – schreiben und zurücklesen; Exit 0 nur, wenn beides gelingt
+  charge_put "$1" "$2" && [ "$(cat "$1" 2>/dev/null)" = "$2" ]
 }
 
 lineage_free() {  # <Q> – das Laden über LineageOS' Schalter freigeben
   # Zweimal: Der Treiber schickt den Strom an die Ladesoftware, bevor er seine eigene Sperre aufhebt. Die erste 1 nach einer 0
   # setzt dort deshalb noch einmal 0 A, obwohl der Schalter danach 1 liest. Erst die zweite 1 gibt wirklich frei
   # (Befund 27.12.: Nach der Pause bei 90 % kam am Mac kein Strom mehr im Akku an, auch nicht nach neuem Anstecken).
-  charge_set "$1/charging_enabled" 1 && charge_set "$1/charging_enabled" 1
+  # Danach zählt, ob Strom fließen darf, nicht der Schalter: Das Hilfsskript für das ruhige Laden begrenzt ihn womöglich gleich wieder.
+  charge_put "$1/charging_enabled" 1 && charge_put "$1/charging_enabled" 1 && limit_enabled lineage "$1"
 }
 
 # --- Ladeschalter in zwei Varianten (v8). <Q> ist der Ordner .../class/qcom-battery ---
@@ -149,25 +156,27 @@ limit_backend() { # <Q> -> lineage | restrict | none
   else echo none; fi
 }
 
+capped() {        # <Q> – Exit 0, wenn der Ladestrom begrenzt ist, aber fließen darf
+  # Beide Varianten benutzen dieselbe Einschränkung. LineageOS' Schalter liest auch dabei 0, angehalten ist das Laden aber nur bei
+  # 0 A (Test 30.12.: 2,9 A bei einer Grenze von 3 A, während der Schalter 0 zeigte).
+  local c
+  [ "$(cat "$1/restrict_chg" 2>/dev/null)" = 1 ] || return 1
+  c=$(cat "$1/restrict_cur" 2>/dev/null)
+  is_num "$c" && [ "$c" -gt 0 ]
+}
+
 limit_paused() {  # <variante> <Q> – Exit 0 nur, wenn der Schalter das Laden anhält (ein Lesefehler zählt nicht)
   case "$1" in
-    lineage)  [ "$(cat "$2/charging_enabled" 2>/dev/null)" = 0 ] ;;
+    lineage)  [ "$(cat "$2/charging_enabled" 2>/dev/null)" = 0 ] && ! capped "$2" ;;
     restrict) [ "$(cat "$2/restrict_chg" 2>/dev/null)" = 1 ] && [ "$(cat "$2/restrict_cur" 2>/dev/null)" = 0 ] ;;
     *) return 1 ;;
   esac
 }
 
-limit_enabled() { # <variante> <Q> – Exit 0 nur bei lesbar freiem Laden (ein Lesefehler zählt nicht)
-  local c
+limit_enabled() { # <variante> <Q> – Exit 0 nur bei lesbar freiem Laden (ein Lesefehler zählt nicht), auch mit begrenztem Strom
   case "$1" in
-    lineage)  [ "$(cat "$2/charging_enabled" 2>/dev/null)" = 1 ] ;;
-    restrict)
-      c=$(cat "$2/restrict_chg" 2>/dev/null)
-      [ "$c" = 0 ] && return 0
-      [ "$c" = 1 ] || return 1
-      # eine fremde Einschränkung auf einen Strom über 0 lässt das Laden zu
-      c=$(cat "$2/restrict_cur" 2>/dev/null)
-      is_num "$c" && [ "$c" -gt 0 ] ;;
+    lineage)  [ "$(cat "$2/charging_enabled" 2>/dev/null)" = 1 ] || capped "$2" ;;
+    restrict) [ "$(cat "$2/restrict_chg" 2>/dev/null)" = 0 ] || capped "$2" ;;
     *) return 1 ;;
   esac
 }
@@ -241,4 +250,50 @@ noinput_count() { # <bisher> <kabel 0|1> <eingang mA> <angehalten 0|1> <ocv mV> 
   if [ "$3" -lt 50 ]; then leer=1
   elif [ "${7:-0}" -gt 0 ] && [ "$3" -lt $(( ${7:-0} / 2 )) ] && [ "$6" -gt -50 ]; then leer=1; fi
   if [ "$2" = 1 ] && [ $leer = 1 ] && [ "$4" != 1 ] && [ "$5" -lt 4200 ]; then echo $(( $1 + 1 )); else echo 0; fi
+}
+
+# --- Schnellladegerät und ruhiges Laden (v11) ---
+
+fast_charger() {  # <usb_real_type> <kabelspannung mV> – Exit 0 an einem Schnellladegerät
+  case "$1" in PD_PPS|HVDCP*) return 0 ;; esac
+  is_num "$2" && [ "$2" -gt 6000 ]
+}
+
+voltage_jump() {  # <ocv vorher, leer = keine> <kabel vorher 0|1> <sekunden seither> <ocv> <gerade angehalten 0|1> <grenze mV>
+  # Exit 0, wenn die Spannung an einem Schnellladegerät gesprungen ist, statt langsam zu steigen. Kann das Handy den Akku nicht
+  # auslesen, rechnet die Ladesoftware mit festen 4,2 V. Ihre Ladepumpe drückt ihn dann kurz auf bis zu 4,54 V, geladen ist fast nichts
+  # (14.12. +265 mV, 30.12. +548 mV, die Anzeige hielt bei rund 70 % an). Normales Laden schafft in einer Messrunde keine 100 mV.
+  # Unter 4,20 V zählt ein Sprung nicht: Ein fast leerer Akku erholt sich beim Anstecken um bis zu 200 mV. Hat das Handy am Kabel
+  # geschlafen, sagt der Vergleich nichts.
+  [ -n "$1" ] || return 1
+  [ "$2" != 1 ] || [ "$3" -le 180 ] || return 1
+  { [ "$4" -ge 4200 ] && [ $(( $4 - $1 )) -ge 200 ]; } || { [ "$5" = 1 ] && [ "$1" -le $(( $6 - 100 )) ]; }
+}
+
+# Ruhiges Laden: Dafür sorgt ein eigenes Hilfsskript. Es passt nur zu einem bestimmten Kernel und einer bestimmten Ladesoftware und
+# ist deshalb nicht Teil des Moduls. Das Modul gibt ihm nur den Schalter aus der App weiter und meldet ihr, was es dazu sagt.
+#   sanftladen.sh  das Hilfsskript. Fehlt es oder seine Zustandsdatei, gibt es die Funktion auf diesem Gerät nicht.
+#   zustand        "<pid> <kennung>", schreibt nur das Hilfsskript
+#   schalter       0 = aus, alles andere oder keine Datei = an. Schreibt nur das Modul.
+GENTLE_DIR="${GENTLE_DIR:-/data/adb/sanftladen}"
+
+gentle_here() { [ -e "$GENTLE_DIR/sanftladen.sh" ] && [ -e "$GENTLE_DIR/zustand" ]; }
+
+gentle_state() {  # -> Kennung für die App, "stopped" = das Hilfsskript läuft nicht, leer = nicht eingerichtet
+  local p="" z=""
+  gentle_here || return 0
+  { read -r p z < "$GENTLE_DIR/zustand"; } 2>/dev/null
+  case "$z" in
+    start|on|off|ending|rom|crash|silent|alarm) if pid_is "$p" sanftladen; then echo "$z"; else echo stopped; fi ;;
+    *) echo stopped ;;
+  esac
+}
+
+gentle_switch() { # <0|1> – den Schalter weitergeben, nur bei einer Änderung und in einem Schritt
+  local w=""
+  gentle_here || return 0
+  { read -r w < "$GENTLE_DIR/schalter"; } 2>/dev/null
+  [ "$w" = 0 ] || w=1
+  [ "$w" != "$1" ] || return 0
+  { echo "$1" > "$GENTLE_DIR/schalter.neu" && mv -f "$GENTLE_DIR/schalter.neu" "$GENTLE_DIR/schalter"; } 2>/dev/null
 }

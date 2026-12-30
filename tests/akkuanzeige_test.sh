@@ -69,7 +69,7 @@ quelle() { echo "$1" > "$F/class/power_supply/usb/input_current_limit"; echo "$2
 # einer 0 schickt noch einmal 0 A. Der Strom, der in der Ladesoftware steht, liegt in $NODE.fcc.
 treiber_an() {
   cat >> "$DIR/akku_lib.sh" <<'TREIBER'
-charge_set() { if [ "$2" = 1 ] && [ "$(cat "$1")" = 1 ]; then echo 12400000 > "$1.fcc"; else echo 0 > "$1.fcc"; fi; echo "$2" > "$1"; }
+charge_put() { if [ "$2" = 1 ] && [ "$(cat "$1")" = 1 ]; then echo 12400000 > "$1.fcc"; else echo 0 > "$1.fcc"; fi; echo "$2" > "$1"; }
 TREIBER
 }
 fcc() { [ "$(cat "$NODE.fcc" 2>/dev/null)" = "$1" ]; }

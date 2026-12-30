@@ -198,7 +198,7 @@ assert_eq 1 "$(rq charging_enabled)" "lineage release Wert"
 # Befund 27.12.: LineageOS' Treiber (qti_battery_charger.c) schickt den Strom an die Ladesoftware, bevor er seine eigene Sperre
 # aufhebt. Die erste 1 nach einer 0 setzt dort deshalb noch einmal 0 A, obwohl der Schalter danach 1 liest.
 mit_treiber() (  # <funktion ...> – führt sie nacheinander am nachgebauten Treiber aus -> Ladestrom, der in der Ladesoftware steht
-  charge_set() {
+  charge_put() {
     if [ "$2" = 1 ] && [ "$(cat "$1")" = 1 ]; then echo 12400000 > "$1.fcc"; else echo 0 > "$1.fcc"; fi
     echo "$2" > "$1"
   }
@@ -286,6 +286,63 @@ assert_eq idle     "$(cable_state 1 Charging 447 496)"    "cable entlädt trotz 
 assert_eq charging "$(cable_state 1 Charging 2000 -2400)" "cable lädt netto"
 assert_eq charging "$(cable_state 1 Charging 2000)"       "cable ohne Akkustrom wie bis v8"
 assert_eq none     "$(cable_state 0 Discharging -17 300)" "cable ohne Kabel"
+
+# --- v11: Schnellladegerät und ruhiges Laden ---
+# capped: Das Hilfsskript begrenzt den Ladestrom mit restrict_chg 1 und restrict_cur über 0. LineageOS' Schalter liest dabei 0 wie bei
+# einer Pause (Test 30.12.). Angehalten ist das Laden aber nur bei 0 A.
+mkl() { mkq restrict; echo "$1" > "$QD/charging_enabled"; echo "$2" > "$QD/restrict_chg"; echo "$3" > "$QD/restrict_cur"; }  # wie der Treiber von LineageOS
+zst() { limit_enabled lineage "$QD"; set -- $?; limit_paused lineage "$QD"; echo "$1$?"; }                                     # 01 = frei, 10 = angehalten
+mkl 1 0 7000000; assert_eq 01 "$(zst)" "lineage mit restrict: frei"
+mkl 0 1 3000000; assert_eq 01 "$(zst)" "lineage auf 3 A begrenzt ist frei, nicht angehalten"
+mkl 0 1 0;       assert_eq 10 "$(zst)" "lineage angehalten (1/0)"
+mkl 0 0 0;       assert_eq 10 "$(zst)" "lineage Reste einer Pause (0/0)"
+mkl 0 1 x;       assert_eq 10 "$(zst)" "lineage Grenze unlesbar zählt nicht als frei"
+mkq lineage; echo 0 > "$QD/charging_enabled"; assert_eq 10 "$(zst)" "lineage ohne restrict wie bisher"
+# Greift die Grenze gleich nach dem Freigeben wieder, ist trotzdem freigegeben. Bleibt es bei 0 A, nicht.
+greift() ( rm -f "$QD/charging_enabled"; ln -s /dev/null "$QD/charging_enabled"; limit_release lineage "$QD"; echo $? )
+mkl 0 1 3000000; assert_eq 0 "$(greift)" "release: Grenze greift sofort wieder"
+mkl 0 1 0;       assert_eq 1 "$(greift)" "release: bleibt angehalten"
+
+# fast_charger: <usb_real_type> <kabel mV>
+fc() { if fast_charger "$1" "$2"; then echo 1; else echo 0; fi; }
+for x in "PD_PPS 5000" "HVDCP 5000" "HVDCP_3 5000" "PD 9000" "? 6001"; do assert_eq 1 "$(fc ${x% *} ${x#* })" "Schnellladegerät: $x"; done
+for x in "PD 5230" "USB_DCP 5000" "PD 6000" "Unknown ?" "SDP 4900"; do assert_eq 0 "$(fc ${x% *} ${x#* })" "einfache Quelle: $x"; done
+
+# voltage_jump: <ocv vorher> <kabel vorher> <sekunden seither> <ocv> <gerade angehalten> <grenze>
+vj() { if voltage_jump "$@"; then echo 1; else echo 0; fi; }
+assert_eq 1 "$(vj 3990 0 318 4538 1 4300)"  "Sprung 30.12. 09:23"
+assert_eq 1 "$(vj 4265 1 61 4530 1 4300)"   "Sprung 14.12. 00:15"
+assert_eq 0 "$(vj 4166 1 61 4265 0 4300)"   "Sprung: 99 mV sind noch keiner"
+assert_eq 0 "$(vj '' 0 0 4538 1 4300)"      "Sprung: erste Messung"
+assert_eq 1 "$(vj 3990 1 180 4538 0 4300)"  "Sprung: auch ohne Ladegrenze"
+assert_eq 0 "$(vj 3990 1 181 4538 1 4300)"  "Sprung: am Kabel geschlafen, inzwischen normal geladen"
+assert_eq 0 "$(vj 3344 0 1400 3542 0 4300)" "Sprung: Erholung eines leeren Akkus (16.12.)"
+assert_eq 0 "$(vj 3578 1 61 3800 0 4300)"   "Sprung: unter 4,20 V zählt keiner"
+assert_eq 1 "$(vj 4180 1 61 4310 1 4300)"   "Sprung: angehalten, eben noch 120 mV unter der Grenze"
+assert_eq 0 "$(vj 4201 1 61 4310 1 4300)"   "Sprung: angehalten, eben noch 99 mV darunter"
+assert_eq 0 "$(vj 4180 1 61 4310 0 4300)"   "Sprung: 130 mV ohne Anhalten"
+
+# gentle_*: Schnittstelle zum Hilfsskript für das ruhige Laden, hier ein schlafendes Skript mit demselben Namen
+GENTLE_DIR="$QD/sanft"
+gibt() { if [ -e "$1" ]; then echo ja; else echo nein; fi; }
+assert_eq "" "$(gentle_state)" "gentle: nicht eingerichtet"
+gentle_switch 0; assert_eq nein "$(gibt "$GENTLE_DIR")" "gentle: ohne Hilfsskript wird nichts angelegt"
+mkdir -p "$GENTLE_DIR"; echo 'while :; do sleep 1; done' > "$GENTLE_DIR/sanftladen.sh"
+assert_eq "" "$(gentle_state)" "gentle: ein älteres Hilfsskript ohne Zustand"
+gentle_switch 0; assert_eq nein "$(gibt "$GENTLE_DIR/schalter")" "gentle: auch dort kein Schalter"
+sh "$GENTLE_DIR/sanftladen.sh" & GP=$!
+for x in start on off ending rom crash silent alarm; do echo "$GP $x" > "$GENTLE_DIR/zustand"; assert_eq $x "$(gentle_state)" "gentle: $x"; done
+echo "$GP on --ei pct 1" > "$GENTLE_DIR/zustand"; assert_eq stopped "$(gentle_state)" "gentle: Unbekanntes geht nicht an die App"
+: > "$GENTLE_DIR/zustand"; assert_eq stopped "$(gentle_state)" "gentle: leere Datei"
+echo "$$ on" > "$GENTLE_DIR/zustand"; assert_eq stopped "$(gentle_state)" "gentle: die Nummer gehört einem anderen Prozess"
+echo "$GP on" > "$GENTLE_DIR/zustand"; kill $GP; wait $GP 2>/dev/null; assert_eq stopped "$(gentle_state)" "gentle: Prozess beendet"
+gentle_switch 1; assert_eq nein "$(gibt "$GENTLE_DIR/schalter")" "gentle: an ist der Standard, dafür braucht es keine Datei"
+gentle_switch 0; assert_eq 0 "$(cat "$GENTLE_DIR/schalter")" "gentle: aus"
+touch -t 202601010000 "$GENTLE_DIR/schalter"; x=$(heartbeat "$GENTLE_DIR/schalter"); gentle_switch 0
+assert_eq "$x" "$(heartbeat "$GENTLE_DIR/schalter")" "gentle: unverändert wird nicht neu geschrieben"
+gentle_switch 1; assert_eq 1 "$(cat "$GENTLE_DIR/schalter")" "gentle: wieder an"
+assert_eq "sanftladen.sh schalter zustand" "$(cd "$GENTLE_DIR" && echo *)" "gentle: keine Zwischendateien"
+rm -rf "$QD"
 
 
 # Sparstufen und Deinstallation (v9) mit derselben Shell in Subshells: so laufen sie in der CI ohne eigenen Schritt mit.

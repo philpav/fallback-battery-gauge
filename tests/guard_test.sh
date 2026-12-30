@@ -145,7 +145,15 @@ g17() {
   [ "$(grep -c 'power saving undone' "$T/guard.log")" = 1 ] && ! grep -q 'could not undo' "$T/guard.log" && ok || bad "g17: Notizen [$(cat "$T/guard.log")]"
 }
 
-TESTS="g1 g2 g3 g5 g6 g7 g8 g9 g10 g11 g12 g13 g14 g15 g16 g17"
+# g18) v11: Die Anzeige ist tot, das Laden aber nur auf 3 A begrenzt (Hilfsskript für das ruhige Laden, LineageOS' Schalter liest
+#      dabei 0) -> Da ist nichts freizugeben: Der Wächter endet sofort und lässt die Grenze stehen
+g18() {
+  echo 0 > "$N"; echo 1 > "$Q/restrict_chg"; echo 3000000 > "$Q/restrict_cur"; run; G=$!; sleep 2
+  kill -0 $G 2>/dev/null && bad "g18: Wächter läuft, obwohl nur begrenzt ist" || ok
+  [ "$(cat "$N") $(rstate)" = "0 1/3000000" ] && ok || bad "g18: Grenze verändert [$(cat "$N") $(rstate)]"
+}
+
+TESTS="g1 g2 g3 g5 g6 g7 g8 g9 g10 g11 g12 g13 g14 g15 g16 g17 g18"
 for g in $TESTS; do
   (
     T="$B/$g"; Q="$T/qb"; N="$Q/charging_enabled"; DP="$T/display.pid"; D=""
