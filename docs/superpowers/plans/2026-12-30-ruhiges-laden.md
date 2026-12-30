@@ -115,7 +115,8 @@
 - [x] Hilfsskript mit Schalter und Zustand, mit eigenen Tests (liegt nicht in diesem Repo), dazu ein gemeinsamer Lauf mit der neuen Anzeige.
 - [x] Alle Reihen auf dem Mac (dash, bash) und am Handy in der Nachbildung, ShellCheck, `scripts/check-personal-data.sh`.
 - [x] Unabhängige Durchsicht; Befunde testgetrieben beheben.
-- [ ] Nach Rückfrage: hochladen, CI baut die App, installieren, Prüfungen am Gerät.
+- [x] Nach Rückfrage: hochladen, CI baut die App, installieren, Schalter am Mac prüfen (30.12.: bestanden, die Ladesoftware bestätigt „aus“ und „ein“).
+- [ ] `app_test.sh` mit der echten App, langes Laden am Schnellladegerät, danach veröffentlichen.
 
 ## Abweichungen beim Bauen
 
