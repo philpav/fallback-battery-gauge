@@ -37,6 +37,7 @@ trap schluss EXIT; trap 'exit 1' HUP INT TERM PIPE
 AKKU_DIR=$D sh $D/stop.sh >/dev/null 2>&1
 F=/data/user_de/0/$P/files
 stx() { send --es kind status --ei pct "$1" --ei mv "$2" --es cable "$3" --es limit ok --es saver "$4" --es extreme "$5"; }   # Status wie von Modul v9
+stg() { send --es kind status --ei pct 70 --ei mv 3990 --es cable "$1" --es limit ok --es saver off --es extreme ok ${2:+--es charger "$2"} ${3:+--es gentle "$3"}; }   # v11: <kabel> <ladegerät> <ruhiges Laden>
 
 # p) App installiert, Receiver läuft auch vor dem ersten Entsperren (direct boot)
 dumpsys package $P 2>/dev/null | grep -qiE 'direct_?boot_?aware' && ok || bad "p: App fehlt oder nicht direct-boot-aware"
@@ -120,6 +121,21 @@ st 35 3790 none
 cmd package query-services -a android.service.quicksettings.action.QS_TILE 2>/dev/null | grep -q "$P.ExtremeTileService" && ok || bad "x4: Kachel nicht angemeldet"
 dumpsys package $P 2>/dev/null | grep -q "BIND_QUICK_SETTINGS_TILE" && ok || bad "x4: Kachel ohne Schutz"
 
+# g1) v11: Am Schnellladegerät sagt der Status, was dort los ist
+clear; stg charging gentle on
+seen "charging gently at the fast charger" && ok || bad "g1: Text zum ruhigen Laden"
+[ "$(cat $F/gentle.state 2>/dev/null)" = "on $(settings get global boot_count)" ] && ok || bad "g1: gentle.state [$(cat $F/gentle.state 2>/dev/null)]"
+stg idle trouble ""
+seen "fast charger not charging properly" && ok || bad "g1: Text bei einer Störung"
+[ -e $F/gentle.state ] && bad "g1: gentle.state bleibt nach einem Status ohne gentle" || ok
+stg idle alarm alarm
+seen "please unplug the fast charger" && ok || bad "g1: Text im Alarm"
+# g2) Die Warnung rät dort zu einem anderen Ladegerät. Zum Einschalten rät sie nur, wo es das ruhige Laden gibt und es aus ist.
+send --es kind warn --es reason no_input --ei pct 70 --ei mv 4540 --es charger trouble
+seen "This fast charger does not charge properly" && seen "Please use a simple charger or a computer" && ok || bad "g2: Warnung ohne ruhiges Laden"
+send --es kind warn --es reason no_input --ei pct 70 --ei mv 4540 --es charger trouble --es gentle off
+seen "Turn on gentle charging in the app" && ok || bad "g2: Warnung mit ausgeschaltetem ruhigen Laden"
+
 # v) Nachricht eines v5-Moduls (fertige Texte) wird unverändert gezeigt
 clear; send --es kind status --ei pct 35 --es title "LEGACY 35" --es text x
 seen "LEGACY 35" && ok || bad "v: v5-Nachricht nicht angezeigt"
@@ -180,6 +196,22 @@ zeigt "Only without a cable" && bad "x5: Hinweis auf das Kabel, obwohl keines da
 cmd battery set ac 1; seite
 schalter "Battery Saver now" false false && schalter "Extreme mode now" false false && zeigt "Only without a cable" && ok || bad "x5: am Kabel nicht gesperrt oder ohne Grund"
 cmd battery reset
+# g3) v11: Den Abschnitt zum ruhigen Laden gibt es nur, wenn das Modul etwas dazu meldet. Der Schalter zeigt den Wunsch aus den echten
+#     Einstellungen, die Zeile darunter den gemeldeten Zustand. Passt beides nicht zusammen, sagt sie das.
+zeigt "Gentle charging at fast chargers" && bad "g3: Abschnitt ohne Meldung des Moduls" || ok
+if grep -q '^gentle_enabled=0' $F/settings.conf 2>/dev/null; then GW=false; J=off; JT="Off. Please do not use a fast charger."; N=on
+else GW=true; J=on; JT="Active, fits this ROM."; N=off; fi
+stg none "" $J; seite
+schalter "Gentle charging at fast chargers" $GW true && zeigt "$JT" && ok || bad "g3: Schalter oder Zeile bei $J"
+zeigt "it charges there steadily, at 3 A at most" && ok || bad "g3: Erklärung fehlt"
+stg none "" stopped; seite; zeigt "Not running at the moment." && ok || bad "g3: Zeile bei stopped"
+stg none "" $N; seite; zeigt "Module not responding" && ok || bad "g3: Widerspruch zwischen Schalter und Zustand nicht gemeldet"
+stx 35 3790 none off ok; seite; zeigt "Gentle charging at fast chargers" && bad "g3: Abschnitt bleibt ohne Meldung stehen" || ok
+# g4) Eine Meldung von vor dem letzten Start des Handys gilt nicht mehr (neues ROM ohne Root: Dann meldet niemand mehr etwas)
+stg none "" $J; input keyevent KEYCODE_BACK; sleep 1; echo "$J 0" > $F/gentle.state
+am start -W -n $P/.SettingsActivity >/dev/null 2>&1; sleep 11; seite
+zeigt "$JT" && bad "g4: alte Meldung gilt weiter" || ok
+zeigt "Module not responding" && ok || bad "g4: ohne neue Meldung fehlt der Hinweis"
 rm -f $UI $SEITE
 input keyevent KEYCODE_BACK
 # x6) v10: langes Tippen auf die Kachel öffnet Googles Liste der wichtigen Apps, nicht die App-Infos. Ohne Googles App die Einstellungen.

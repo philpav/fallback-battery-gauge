@@ -9,7 +9,7 @@ LIVE=/data/local/tmp/akkuanzeige
 # Die langen zuerst, dann ist am Ende keine allein übrig
 ALL="ausnahme pause8 mitten1 sparen laden hand ende strom2 mitten2 pause9 jetzt3 jetzt4 mitten3 jetzt6 akku2 akku1 jetzt5 strom3 jetzt2 jetzt7 haengt \
   schalter aussen strom1 jetzt1 pause1 pause3 pause2 leer android pause4 pause10 melden akku3 strom4 pause6 weck warnung pause7 pause5 ordner \
-  stock grenze sanft4 sanft3 sanft1 sanft5 sanft2 akku4 uhr ohne start waechter lesen"
+  stock grenze sanft4 sanft3 sanft6 sanft1 sanft7 sanft5 sanft2 akku4 uhr ohne start waechter lesen"
 
 if [ "${1:-}" != --gruppe ]; then
   [ $# = 0 ] && set -- $ALL
@@ -287,6 +287,7 @@ strom_auf() { echo "$2" > "$QB/restrict_cur"; echo "$1" > "$QB/restrict_chg"; ec
 ladung() { echo "$(cat "$NODE") $(rst)"; }
 status() { grep -- '--es kind status' "$C" | tail -1; }
 zuletzt() { status | grep -q -- "$1"; }
+mal() { [ "$(cnt "$2" "$3")" -ge "$1" ]; }                                           # <n> <text> <datei> – für "bis": mindestens so oft
 
 t_sanft1() {
   # g1) ohne Hilfsskript: derselbe Status wie in Version 10, und nichts wird angelegt
@@ -324,7 +325,7 @@ t_sanft2() {
   strom 300000 300000; bis 10 zuletzt '--es cable limit .*--es charger gentle' && ok || bad "g3: Status [$(status)]"
   # ... und gibt jemand frei, während die 3 A gleich wieder greifen, merkt sie das und hält neu an
   strom_auf 1 3000000; bis 10 sagt "re-enabled from outside" && ok || bad "g3: Freigabe von außen nicht bemerkt [$(cat "$OUT")]"
-  bis 10 [ "$(cnt "paused at" "$OUT")" -ge 2 ]; noch 1; [ "$(ladung)" = "0 1/0" ] && ok || bad "g3: nicht neu angehalten [$(ladung)]"
+  bis 10 mal 2 "paused at" "$OUT"; noch 1; [ "$(ladung)" = "0 1/0" ] && ok || bad "g3: nicht neu angehalten [$(ladung)]"
   sagt "limit disabled" && bad "g3: Ladegrenze für kaputt gehalten [$(cat "$OUT")]" || ok; halt; ohne_sanft
 }
 
@@ -355,7 +356,7 @@ t_sanft4() {
   [ "$(cnt 'fast charger: voltage jumped from 3990 to 4540, .*real_type=PD_PPS' "$CL")" = 1 ] && ok || bad "g5: Notiz [$(cat "$CL" 2>/dev/null)]"
   # ... nach dem Abstecken ist alles wie sonst, beim nächsten Mal warnt sie wieder
   abstecken; volt 3990000; netz Unknown 0; noch 2; zuletzt '--es cable none .*--es extreme ok$' && ok || bad "g5: nach dem Abstecken [$(status)]"
-  pumpe; bis 10 [ "$(cnt 'reason no_input' "$C")" = 2 ]; noch 2; [ "$(cnt 'reason no_input' "$C")" = 2 ] && ok || bad "g5: beim zweiten Mal [$(cnt no_input "$C")]"
+  pumpe; bis 10 mal 2 'reason no_input' "$C"; noch 2; [ "$(cnt 'reason no_input' "$C")" = 2 ] && ok || bad "g5: beim zweiten Mal [$(cnt no_input "$C")]"
   # ... und schnell umgesteckt auf ein einfaches Netzteil, ohne dass sie das Abstecken gesehen hat
   netz PD 5200000; volt 4350000; bis 10 zuletzt '--es cable limit .*--es extreme ok$' && ok || bad "g5: umgesteckt [$(status)]"; halt
   # g5b) Das Hilfsskript ist da, aber aus: Die App soll sagen, dass man es einschalten kann
@@ -378,6 +379,28 @@ t_sanft5() {
   # g8) Das ruhige Laden ist an, aber es kommt kein Strom: die übliche Warnung
   conf ''; mkfake 3800000 4200000 1 Charging -17000 300000; netz PD_PPS 8800000; sanft on; bg 1; bis 20 hat '--es reason no_input .*--es charger gentle' && ok || bad "g8: [$(letzte)]"
   hat trouble && bad "g8: nennt es eine Störung des Ladegeräts" || ok; halt; ohne_sanft
+}
+
+t_sanft6() {
+  # g9) gesprungen, angehalten, abgesteckt: Am nächsten Schnellladegerät zählt das alte nicht mehr
+  conf "$LG"; mkfake 3990000 4200000 0 Discharging -18000 0; bg 1; bis 10 messungen 2; pumpe; bis 10 hat 'reason no_input' && sagt "paused at" && ok || bad "g9: Vorbedingung"
+  abstecken; volt 3990000; netz Unknown 0; noch 2; : > "$C"; netz PD_PPS 8800000; kabel 300000 0; bis 10 hat '--es cable idle'; noch 2
+  hat trouble || hat no_input && bad "g9: alter Sprung gilt weiter [$(status)]" || ok
+  [ "$(cnt 'voltage jumped' "$CL")" = 1 ] && ok || bad "g9: Notiz ohne neuen Sprung [$(cat "$CL")]"; halt
+  # g10) Nach dem Sprung lädt es trotzdem: keine Störung. Erst wenn nichts mehr ankommt, dann sofort.
+  conf ''; mkfake 3990000 4200000 0 Discharging -18000 0; bg 1; bis 10 messungen 2; netz PD_PPS 8800000; kabel 2000000 -1500000; volt 4540000
+  bis 10 mal 1 'voltage jumped' "$CL" && noch 2 && ok || bad "g10: Sprung nicht bemerkt [$(cat "$CL" 2>/dev/null)]"
+  zuletzt '--es cable charging' && ! hat trouble && ! hat no_input && ok || bad "g10: Störung, obwohl es lädt [$(letzte)]"
+  strom -17000 0; bis 5 hat '--es reason no_input .*--es charger trouble$' && ok || bad "g10: kein Strom mehr [$(letzte)]"; halt
+}
+
+t_sanft7() {
+  # g11) Sprung, während das Kabel schon steckte (Befund 14.12. 00:15)
+  conf "$LG"; mkfake 4265000 4200000 1 Charging 300000 0; netz PD_PPS 17600000; bg 1; bis 10 messungen 2; volt 4530000
+  bis 10 zuletzt '--es cable idle .*--es charger trouble$' && mal 1 'voltage jumped from 4265 to 4530' "$CL" && ok || bad "g11: [$(status)] [$(cat "$CL" 2>/dev/null)]"; halt
+  # g12) Das Hilfsskript kommt dazu, während die Anzeige läuft: Ab der nächsten Messung (Takt 6 s) meldet sie auch dessen Zustände sofort
+  conf ''; mkfake 4000000 4200000; bg 6; bis 10 messungen 1; sanft start; bis 15 zuletzt '--es gentle start$' && ok || bad "g12: nicht bemerkt [$(status)]"
+  M=$(mess); sanft on; bis 3 zuletzt '--es gentle on$' && [ "$(mess)" = "$M" ] && ok || bad "g12: neuer Zustand nicht gleich gemeldet [$(status)]"; halt; ohne_sanft
 }
 
 t_ohne() {
@@ -909,7 +932,7 @@ t_app() {
   am broadcast -f 0x20 -n $AP/.UpdateReceiver -a $AP.UPDATE --es kind cancel >/dev/null 2>&1
   # ohne die Test-Einstellungen neu starten (die exportierten Variablen würden sonst vererbt)
   [ $WAS = 1 ] && env -u AKKU_DIR -u PIDF -u LOG -u CHARGING_LOG -u AKKU_SETTINGS -u AKKU_MODDIR -u AKKU_SERVICED -u FL_PREFS -u FL_MODES -u IDLE_FILE -u SAVER_BUSYBOX -u SAVER_PAUSE \
-    sh $LIVE/start.sh >/dev/null 2>&1
+    -u GENTLE_DIR sh $LIVE/start.sh >/dev/null 2>&1
 }
 
 "t_$GRP"; halt
