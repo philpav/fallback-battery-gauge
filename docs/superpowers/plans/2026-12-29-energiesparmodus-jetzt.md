@@ -109,7 +109,8 @@
 - [x] Unabhängige Durchsicht dieser Ergänzung; Befunde testgetrieben beheben.
 - [x] Zweig hochladen, die CI baut die App (7 von 7 grün). Auf dem Handy installieren, Test an echten Apps (29.12., 61 Prüfungen, 248 s; Energiesparmodus von Hand: ein nach 1,5 s, aus nach 1,6 s; danach Einstellungen, Ausnahmen und Apps wie vorher).
 - [x] `device-test.sh --app` am entsperrten Handy (29.12.): 71 Prüfungen der App, dazu alle Reihen. Beim ersten Lauf fiel x5 durch, weil der Test am Kabel den Hinweis auf die fehlende App erwartete; dort steht zu Recht zuerst „Nur ohne Kabel“. Der Test prüft die Schalter jetzt ohne und mit Kabel und räumt auch nach einem Abbruch auf.
-- [ ] Offen: den Schalter ohne Kabel von Hand antippen, und ein Neustart des Handys, während er an ist.
+- [x] Den Schalter ohne Kabel von Hand angetippt (29.12., zweimal). Einmal endete der Modus mit Androids eigenem Schalter, einmal mit dem Laden, und nach dem Abstecken kam er nicht zurück.
+- [ ] Offen: ein Neustart des Handys, während er an ist.
 
 ## Abweichungen beim Bauen
 

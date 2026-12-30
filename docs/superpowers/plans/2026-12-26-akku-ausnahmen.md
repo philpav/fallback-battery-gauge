@@ -139,7 +139,7 @@
   - [x] Eine pausierte App, die Android neu ausnimmt, verliert die Ausnahme wieder: `real_test.sh` (2b). Das echte Trennen der Uhr ist nicht geprüft.
   - [x] Eine App im Extrem-Modus auf Googles Liste setzen: Ihre Ausnahme kommt in der fünften Runde zurück und verschwindet dann aus dem Merker (mit Runden von 10 s geprüft).
   - [x] Die Uhr bleibt verbunden, und Benachrichtigungen kommen an, obwohl ihre App pausiert ist und keine Ausnahme mehr hat. Android selbst hält deren Zugriff auf die Benachrichtigungen. In 92 Minuten Akkubetrieb, 23 davon im Extrem-Modus, hielt sie das Handy nicht wach und rechnete 11 Sekunden. Steht im README.
-  - [ ] Eine Nacht im Extrem-Modus.
+  - [x] Eine Nacht im Extrem-Modus (30.12., 00:38–07:32): Im vollen Tiefschlaf (6,4 h, davon 1,9 % wach) startete keine der drei Apps ohne Ausnahme einen Auftrag, und auch sonst lief fast nichts. Der Wecker läutete. Der Verbrauch war trotzdem wie in Nächten ohne den Modus.
 - [ ] Nach Rückfrage: veröffentlichen, zuerst der Tag `v10`, dann `main`.
 
 ## Abweichungen beim Bauen

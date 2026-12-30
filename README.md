@@ -237,9 +237,9 @@ these notes, and exemptions still missing then would be lost.
 settings say „not available on this device“, and the first stage works alone.
 
 **How much it saves.** Do not expect much. On the Edge+ 2023 the CPU limits
-saved about 5 % while scrolling (measured on 2026-12-25, ±2 points). A night in
-extreme mode (2026-12-26) used about as much power as nights without it: in deep
-sleep hardly any app is active anyway. The effect during the day has not been
+saved about 5 % while scrolling (measured on 2026-12-25, ±2 points). Two
+nights in extreme mode (2026-12-26 and 2026-12-30) used about as much power as
+nights without it: in deep sleep hardly any app is active anyway. The effect during the day has not been
 measured.
 
 ## How the estimate works
