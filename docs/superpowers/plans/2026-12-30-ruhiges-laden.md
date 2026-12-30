@@ -117,7 +117,8 @@
 - [x] Unabhängige Durchsicht; Befunde testgetrieben beheben.
 - [x] Nach Rückfrage: hochladen, CI baut die App, installieren, Schalter am Mac prüfen (30.12.: bestanden, die Ladesoftware bestätigt „aus“ und „ein“).
 - [x] `app_test.sh` mit der echten App (30.12.: alle 89 Prüfungen bestanden, der Teil mit den Einstellungen erst im zweiten Lauf).
-- [ ] Langes Laden am Schnellladegerät, danach veröffentlichen.
+- [x] Laden am Schnellladegerät bis zur Ladegrenze (30.12.: am 68-W-Netzteil von Motorola mit PPS von 80 auf 90 %, 2,9 A, die Ladegrenze hat dort von selbst angehalten). Nicht geprüft sind eine stundenlange Pause und ein Neustart mit gestecktem Schnellladegerät; beides betrifft nur das Hilfsskript, das nicht Teil dieses Moduls ist.
+- [x] Nach Rückfrage: veröffentlichen, zuerst der Tag `v11`, dann `main` (31.12.2026).
 
 ## Abweichungen beim Bauen
 

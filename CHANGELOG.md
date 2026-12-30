@@ -4,7 +4,7 @@ All notable changes to this module are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions are the module's `versionCode`.
 
-## [11] - unreleased
+## [11] - 2026-12-31
 
 ### Added
 - A clear message at fast chargers. When the phone cannot read the battery, some
