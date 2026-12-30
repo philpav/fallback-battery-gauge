@@ -9,7 +9,7 @@ LIVE=/data/local/tmp/akkuanzeige
 # Die langen zuerst, dann ist am Ende keine allein übrig
 ALL="ausnahme pause8 mitten1 sparen laden hand ende strom2 mitten2 pause9 jetzt3 jetzt4 mitten3 jetzt6 akku2 akku1 jetzt5 strom3 jetzt2 jetzt7 haengt \
   schalter aussen strom1 jetzt1 pause1 pause3 pause2 leer android pause4 pause10 melden akku3 strom4 pause6 weck warnung pause7 pause5 ordner \
-  stock grenze akku4 uhr ohne start waechter lesen"
+  stock grenze sanft4 sanft3 sanft1 sanft5 sanft2 akku4 uhr ohne start waechter lesen"
 
 if [ "${1:-}" != --gruppe ]; then
   [ $# = 0 ] && set -- $ALL
@@ -39,6 +39,8 @@ bad() { fail=$((fail+1)); echo "FAIL $1"; }
 export AKKU_DIR="$DIR" PIDF="$DIR/pid.test" LOG="$DIR/log.test.csv" CHARGING_LOG="$DIR/charging.test.log"
 # Eigene Einstellungen und eigener Modulordner: die echten dürfen die Tests nicht beeinflussen (leer = Standard)
 export AKKU_SETTINGS="$DIR/conf/settings.conf" AKKU_MODDIR="$DIR/mod"; : > "$AKKU_SETTINGS"
+# Auch das Hilfsskript für das ruhige Laden (v11): Auf dem Testgerät ist es eingerichtet, und die Anzeige schriebe sonst seinen Schalter
+export GENTLE_DIR="$DIR/sanft"; SP=""
 export AKKU_SERVICED="$DIR/service.d"; CLEAN="$AKKU_SERVICED/fallback-battery-gauge-cleanup.sh"
 F="$DIR/fake"; OUT="$DIR/out.test"; CL="$CHARGING_LOG"
 NODE="$F/class/qcom-battery/charging_enabled"; QB="$F/class/qcom-battery"
@@ -69,7 +71,12 @@ quelle() { echo "$1" > "$F/class/power_supply/usb/input_current_limit"; echo "$2
 # einer 0 schickt noch einmal 0 A. Der Strom, der in der Ladesoftware steht, liegt in $NODE.fcc.
 treiber_an() {
   cat >> "$DIR/akku_lib.sh" <<'TREIBER'
-charge_put() { if [ "$2" = 1 ] && [ "$(cat "$1")" = 1 ]; then echo 12400000 > "$1.fcc"; else echo 0 > "$1.fcc"; fi; echo "$2" > "$1"; }
+charge_put() {
+  if [ "$2" = 1 ] && [ "$(cat "$1")" = 1 ]; then echo 12400000 > "$1.fcc"; else echo 0 > "$1.fcc"; fi
+  echo "$2" > "$1"; [ -e "${1%/*}/restrict_chg" ] || return 0
+  if [ "$2" = 1 ]; then echo 0 > "${1%/*}/restrict_chg"; echo 7000000 > "${1%/*}/restrict_cur"
+  else echo 0 > "${1%/*}/restrict_cur"; echo 1 > "${1%/*}/restrict_chg"; fi
+}
 TREIBER
 }
 fcc() { [ "$(cat "$NODE.fcc" 2>/dev/null)" = "$1" ]; }
@@ -264,6 +271,113 @@ t_schalter() {
   mkfake 4350000 4200000 1 Charging 2000000 -300000; mkrestrict 0 1000000; rm -f "$QB/restrict_cur"; mkdir "$QB/restrict_cur"; bg 1; bis 20 messungen 4
   sagt "charge limit: switch cannot be set, limit disabled" && ok || bad "w3: Ausgabe [$(cat "$OUT")]"
   [ "$(cat "$QB/restrict_chg")" = 0 ] && ok || bad "w3: restrict_chg nicht frei [$(cat "$QB/restrict_chg")]"; halt
+}
+
+# --- v11: Schnellladegerät und ruhiges Laden --------------------------------------------------------------------------
+sanft() {   # <kennung> – so meldet das Hilfsskript seinen Zustand. Hier ist es ein schlafender Prozess mit demselben Namen.
+  if [ -z "$SP" ]; then
+    mkdir -p "$GENTLE_DIR"; echo 'while :; do sleep 1; done' > "$GENTLE_DIR/sanftladen.sh"; sh "$GENTLE_DIR/sanftladen.sh" & SP=$!
+  fi
+  echo "$SP $1" > "$GENTLE_DIR/zustand.neu"; mv "$GENTLE_DIR/zustand.neu" "$GENTLE_DIR/zustand"
+}
+ohne_sanft() { [ -z "$SP" ] || kill "$SP" 2>/dev/null; SP=""; rm -rf "$GENTLE_DIR"; }
+wahl() { [ "$(cat "$GENTLE_DIR/schalter" 2>/dev/null)" = "$1" ]; }                  # <0|1> steht im Schalter für das Hilfsskript
+netz() { echo "$1" > "$QB/usb_real_type"; echo "$2" > "$F/class/power_supply/usb/voltage_now"; }                    # <art> <kabel_uV>
+strom_auf() { echo "$2" > "$QB/restrict_cur"; echo "$1" > "$QB/restrict_chg"; echo 0 > "$NODE"; }                   # <chg> <cur>, wie das Hilfsskript
+ladung() { echo "$(cat "$NODE") $(rst)"; }
+status() { grep -- '--es kind status' "$C" | tail -1; }
+zuletzt() { status | grep -q -- "$1"; }
+
+t_sanft1() {
+  # g1) ohne Hilfsskript: derselbe Status wie in Version 10, und nichts wird angelegt
+  mkfake 4000000 4200000; conf 'gentle_enabled=0\n'; bg 1; bis 20 messungen 2
+  zuletzt '--es extreme ok$' && fehlt "$GENTLE_DIR" && ok || bad "g1: [$(status)]"; halt
+  # g1b) Der Schalter der App geht sofort weiter, und was das Hilfsskript daraufhin meldet, geht sofort an die App (Takt 30 s)
+  mkfake 4000000 4200000; conf ''; sanft start; bg 30; bis 10 zuletzt '--es extreme ok --es gentle start$' && ok || bad "g1b: Status [$(status)]"
+  fehlt "$GENTLE_DIR/schalter" && ok || bad "g1b: Schalter ohne Anlass geschrieben"; sleep 1
+  sanft on; bis 5 zuletzt '--es gentle on$' && ok || bad "g1b: neuer Zustand nicht gleich gemeldet [$(status)]"
+  conf 'gentle_enabled=0\n'; bis 5 wahl 0 && ok || bad "g1b: Aus nicht weitergegeben"
+  sanft off; bis 5 zuletzt '--es gentle off$' && ok || bad "g1b: Aus nicht gemeldet [$(status)]"
+  conf 'gentle_enabled=1\n'; bis 5 wahl 1 && ok || bad "g1b: Ein nicht weitergegeben"
+  sanft alarm; bis 5 zuletzt '--es charger alarm --es gentle alarm$' && ok || bad "g1b: Alarm nicht gleich gemeldet [$(status)]"
+  sanft on; bis 5 zuletzt '--es extreme ok --es gentle on$' && ok || bad "g1b: Ende des Alarms nicht gemeldet [$(status)]"
+  [ "$(mess)" = 1 ] && ok || bad "g1b: ein Weckruf hat gemessen [$(mess) Messungen]"; halt
+  # g1c) Daten der App gelöscht: Niemand könnte es mehr einschalten, also gilt wieder an
+  conf 'gentle_enabled=0\n'; bg 1; bis 10 wahl 0; rm -f "$AKKU_SETTINGS"; bis 10 wahl 1 && ok || bad "g1c: bleibt aus"
+  # g1d) Das Hilfsskript ist beendet, dann ganz entfernt
+  kill $SP; bis 10 zuletzt '--es gentle stopped$' && ok || bad "g1d: beendet [$(status)]"
+  ohne_sanft; bis 10 zuletzt '--es extreme ok$' && ok || bad "g1d: entfernt [$(status)]"; halt
+}
+
+t_sanft2() {
+  # g2) ruhiges Laden am Schnellladegerät, auch wenn es nach dem Abstecken enden soll
+  mkfake 4000000 4200000 1 Charging 1600000 -2000000; netz PD_PPS 8800000; sanft on; bg 1
+  bis 10 zuletzt '--es cable charging .*--es charger gentle --es gentle on$' && ok || bad "g2: [$(status)]"
+  sanft ending; bis 10 zuletzt '--es charger gentle --es gentle ending$' && ok || bad "g2: endet [$(status)]"
+  netz PD 5200000; bis 10 zuletzt '--es extreme ok --es gentle ending$' && ok || bad "g2: am einfachen Netzteil [$(status)]"; halt
+  # g3) Das Hilfsskript begrenzt auf 3 A, der Schalter liest dabei 0: Das ist keine Pause. Die Anzeige hebt die Grenze nicht auf.
+  treiber_an; conf "$LG"; mkfake 4000000 4200000 1 Charging 1600000 -2900000; netz PD_PPS 8800000; mkdir -p "$QB"; strom_auf 0 7000000; echo 1 > "$NODE"
+  sanft on; bg 1; bis 10 messungen 1; strom_auf 1 3000000; noch 4
+  [ "$(ladung)" = "0 1/3000000" ] && ! sagt "switch reset" && ok || bad "g3: Grenze aufgehoben [$(ladung)] [$(cat "$OUT")]"
+  # ... ab der Ladegrenze hält sie trotzdem an
+  volt 4450000; bis 10 sagt "paused at" && [ "$(ladung)" = "0 1/0" ] && ok || bad "g3: nicht angehalten [$(ladung)]"
+  strom 300000 300000; bis 10 zuletzt '--es cable limit .*--es charger gentle' && ok || bad "g3: Status [$(status)]"
+  # ... und gibt jemand frei, während die 3 A gleich wieder greifen, merkt sie das und hält neu an
+  strom_auf 1 3000000; bis 10 sagt "re-enabled from outside" && ok || bad "g3: Freigabe von außen nicht bemerkt [$(cat "$OUT")]"
+  bis 10 [ "$(cnt "paused at" "$OUT")" -ge 2 ]; noch 1; [ "$(ladung)" = "0 1/0" ] && ok || bad "g3: nicht neu angehalten [$(ladung)]"
+  sagt "limit disabled" && bad "g3: Ladegrenze für kaputt gehalten [$(cat "$OUT")]" || ok; halt; ohne_sanft
+}
+
+t_sanft3() {
+  # g4) Alarm: Das Hilfsskript hält den Strom auf 0. Die Anzeige fasst den Schalter nicht an, warnt nicht und sagt, was zu tun ist.
+  treiber_an; conf "$LG"; mkfake 4000000 4200000 1 Charging -17000 300000; netz PD_PPS 17600000; strom_auf 0 7000000; echo 1 > "$NODE"
+  sanft alarm; bg 1; bis 10 messungen 1; strom_auf 1 0; noch 7
+  [ "$(ladung)" = "0 1/0" ] && ok || bad "g4: im Alarm freigegeben [$(ladung)] [$(cat "$OUT")]"
+  zuletzt '--es cable idle .*--es charger alarm --es gentle alarm$' && ok || bad "g4: Status [$(status)]"
+  hat no_input && bad "g4: Warnung im Alarm" || ok; [ -s "$CL" ] && bad "g4: Notiz im Alarm [$(cat "$CL")]" || ok; halt
+  # g4b) Vorher hatte sie selbst angehalten, und die Spannung fällt im Alarm unter die Schwelle zum Weiterladen: weiter nichts tun
+  mkfake 4350000 4200000 1 Charging 300000 -300000; netz PD_PPS 8800000; strom_auf 0 7000000; echo 1 > "$NODE"; sanft on; bg 1
+  bis 10 sagt "paused at"; strom 300000 300000; noch 1; sanft alarm; volt 4100000; noch 4
+  [ "$(ladung)" = "0 1/0" ] && ! sagt "resumed at" && ok || bad "g4b: im Alarm freigegeben [$(ladung)] [$(cat "$OUT")]"
+  zuletzt '--es cable idle .*--es charger alarm' && ok || bad "g4b: Status [$(status)]"
+  sanft on; abstecken; bis 10 sagt "resumed at" && [ "$(ladung)" = "1 0/7000000" ] && ok || bad "g4b: nach dem Abstecken nicht frei [$(ladung)]"; halt; ohne_sanft
+}
+
+pumpe() { netz PD_PPS 17600000; kabel -18000 0; volt 4540000; }                      # Befund 30.12. 09:23: 3990 mV, nach dem Anstecken 4538
+t_sanft4() {
+  # g5) ohne Hilfsskript: Die Spannung springt, die Anzeige hält an. Sie sagt aber nicht "Ladegrenze erreicht", sondern was los ist.
+  conf "$LG"; mkfake 3990000 4200000 0 Discharging -18000 0; bg 1; bis 10 messungen 2; pumpe
+  bis 10 zuletzt '--es cable idle --es limit ok .*--es charger trouble$' && ok || bad "g5: Status [$(status)]"; noch 7
+  schalter 0 && ok || bad "g5: nicht angehalten"
+  hat '--es cable limit' && bad "g5: meldet trotzdem die Ladegrenze" || ok
+  [ "$(cnt '--es kind warn --es reason no_input .*--es charger trouble$' "$C")" = 1 ] && ok || bad "g5: nicht genau eine Warnung [$(cnt no_input "$C")]"
+  hat 'cmd vibrator' && ok || bad "g5: Warnung ohne Vibration"
+  [ "$(cnt 'fast charger: voltage jumped from 3990 to 4540, .*real_type=PD_PPS' "$CL")" = 1 ] && ok || bad "g5: Notiz [$(cat "$CL" 2>/dev/null)]"
+  # ... nach dem Abstecken ist alles wie sonst, beim nächsten Mal warnt sie wieder
+  abstecken; volt 3990000; netz Unknown 0; noch 2; zuletzt '--es cable none .*--es extreme ok$' && ok || bad "g5: nach dem Abstecken [$(status)]"
+  pumpe; bis 10 [ "$(cnt 'reason no_input' "$C")" = 2 ]; noch 2; [ "$(cnt 'reason no_input' "$C")" = 2 ] && ok || bad "g5: beim zweiten Mal [$(cnt no_input "$C")]"
+  # ... und schnell umgesteckt auf ein einfaches Netzteil, ohne dass sie das Abstecken gesehen hat
+  netz PD 5200000; volt 4350000; bis 10 zuletzt '--es cable limit .*--es extreme ok$' && ok || bad "g5: umgesteckt [$(status)]"; halt
+  # g5b) Das Hilfsskript ist da, aber aus: Die App soll sagen, dass man es einschalten kann
+  mkfake 3990000 4200000 0 Discharging -18000 0; sanft off; bg 1; bis 10 messungen 2; pumpe
+  bis 10 hat '--es reason no_input .*--es charger trouble --es gentle off$' && ok || bad "g5b: [$(letzte)]"; halt
+  # g5c) Ist es an, gilt derselbe Sprung nicht als Störung (die Pumpe läuft dann nicht)
+  mkfake 3990000 4200000 0 Discharging -18000 0; sanft on; bg 1; bis 10 messungen 2; pumpe; bis 10 zuletzt '--es cable limit .*--es charger gentle' && ok || bad "g5c: [$(status)]"
+  noch 2; hat no_input && bad "g5c: Warnung" || ok; halt; ohne_sanft
+}
+
+t_sanft5() {
+  # g6) Schnellladegerät ohne Strom (Nacht zum 16.12.): schon ab der zweiten Messung, die Warnung kommt wie sonst nach fünf
+  mkfake 3800000 4200000 1 Charging -17000 300000; netz PD_PPS 17700000; bg 1; bis 20 zuletzt '--es cable idle .*--es charger trouble$' && ok || bad "g6: [$(status)]"
+  [ "$(grep -- '--es kind status' "$C" | head -1 | grep -c charger)" = 0 ] && ok || bad "g6: gleich bei der ersten Messung"
+  bis 20 hat 'reason no_input'; [ "$(mess)" -ge 5 ] && hat '--es reason no_input .*--es charger trouble$' && ok || bad "g6: Warnung [$(letzte)]"
+  strom 2000000 -1500000; bis 10 zuletzt '--es cable charging .*--es extreme ok$' && ok || bad "g6: lädt wieder [$(status)]"; halt
+  # g7) derselbe Sprung wie in g5 an einem einfachen Netzteil: wie bisher
+  conf "$LG"; mkfake 3990000 4200000 0 Discharging -18000 0; bg 1; bis 10 messungen 2; netz PD 5200000; kabel -18000 0; volt 4540000
+  bis 10 zuletzt '--es cable limit .*--es extreme ok$' && ok || bad "g7: [$(status)]"; noch 2; hat no_input && bad "g7: Warnung" || ok; halt
+  # g8) Das ruhige Laden ist an, aber es kommt kein Strom: die übliche Warnung
+  conf ''; mkfake 3800000 4200000 1 Charging -17000 300000; netz PD_PPS 8800000; sanft on; bg 1; bis 20 hat '--es reason no_input .*--es charger gentle' && ok || bad "g8: [$(letzte)]"
+  hat trouble && bad "g8: nennt es eine Störung des Ladegeräts" || ok; halt; ohne_sanft
 }
 
 t_ohne() {

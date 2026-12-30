@@ -8,6 +8,8 @@ Q="${AKKU_SYSROOT:-/sys}/class/qcom-battery"
 . "$D/akku_lib.sh"
 limit_reset "$(limit_backend "$Q")" "$Q"
 rm -f "$D/pid"
+# Ruhiges Laden (v11): Ohne die App könnte es niemand mehr einschalten. Ohne Schalter gilt an, das ist der geschützte Zustand.
+rm -f "$GENTLE_DIR/schalter" 2>/dev/null
 [ -f "$D/saver_lib.sh" ] || exit 0
 SAVER_STATE="$D/saver.state"
 . "$D/saver_lib.sh"

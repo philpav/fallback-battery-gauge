@@ -7,7 +7,7 @@ DIR="${TMPDIR:-/data/local/tmp}/stoptest.$$"; pass=0; fail=0
 mkdir -p "$DIR/conf" "$DIR/mod" && cp "$SRC"/*.sh "$DIR/" || { echo "FAIL Vorbereitung"; exit 1; }
 ok()  { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
-export AKKU_DIR="$DIR" AKKU_SYSROOT="$DIR/fake" AKKU_SETTINGS="$DIR/conf/settings.conf" AKKU_MODDIR="$DIR/mod" AKKU_SERVICED="$DIR/service.d"
+export AKKU_DIR="$DIR" AKKU_SYSROOT="$DIR/fake" AKKU_SETTINGS="$DIR/conf/settings.conf" AKKU_MODDIR="$DIR/mod" AKKU_SERVICED="$DIR/service.d" GENTLE_DIR="$DIR/sanft"
 I="$AKKU_SYSROOT/bus/iio/devices/iio:device0"; mkdir -p "$I" "$AKKU_SYSROOT/class/power_supply/usb" "$AKKU_SYSROOT/class/power_supply/battery" "$AKKU_SYSROOT/class/qcom-battery"
 echo 3680000 > "$I/in_voltage_pm8550b_vbat_sns_qbg_input"; echo 300000 > "$I/in_current_pm8550b_ichg_fb_input"; echo -18000 > "$I/in_current_pm8550b_iin_fb_input"
 echo 0 > "$AKKU_SYSROOT/class/power_supply/usb/online"; echo Discharging > "$AKKU_SYSROOT/class/power_supply/battery/status"

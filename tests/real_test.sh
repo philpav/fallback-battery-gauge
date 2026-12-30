@@ -7,7 +7,7 @@
 # Ausnahmen von der Akku-Optimierung (v10): Zusätzlich zu denen des Nutzers nimmt der Test eine App X selbst aus und am Ende wieder weg.
 D="${TMPDIR:-/data/local/tmp}/realtest.$$"; pass=0; fail=0; BG=""; LAST=0; X=""
 mkdir -p "$D/conf" "$D/mod" "$D/bin" && cp "${AKKU_DIR:?}"/*.sh "$D/" || { echo "FAIL Vorbereitung"; exit 1; }
-export AKKU_DIR="$D" AKKU_SETTINGS="$D/conf/settings.conf" AKKU_MODDIR="$D/mod" SAVER_STATE="$D/saver.state" AKKU_SERVICED="$D/service.d" INTERVAL=1
+export AKKU_DIR="$D" AKKU_SETTINGS="$D/conf/settings.conf" AKKU_MODDIR="$D/mod" SAVER_STATE="$D/saver.state" AKKU_SERVICED="$D/service.d" GENTLE_DIR="$D/sanft" INTERVAL=1
 export GUARD_INTERVAL=2 GUARD_CHECKS=15      # der Wächter prüft hier öfter, soll eine langsame Runde aber nicht für ein Hängen halten
 . "$D/akku_lib.sh"; . "$D/saver_lib.sh"
 F="$D/fake"; I="$F/bus/iio/devices/iio:device0"; PS="$F/class/power_supply"; C="$D/calls"; CPU=/sys/devices/system/cpu/cpufreq

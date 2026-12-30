@@ -39,14 +39,16 @@ CHLOG="${CHARGING_LOG:-$DIR/charging.log}"
 # eine Warnung oder ein Hinweis hinaus (siehe saver_update).
 notify() {  # <pct, -1 = Fehlmessung> <mv, -1 = Fehlmessung> <cable none|charging|idle|limit> <limit ok|unsupported|failed>
   # still, nicht wegwischbar; limit (v8) sagt der App, ob die Ladegrenze auf diesem Gerät geht. v9: saver ist die geltende
-  # Sparstufe, extreme sagt, ob Googles Extrem-Modus hier geht.
+  # Sparstufe, extreme sagt, ob Googles Extrem-Modus hier geht. v11: charger und gentle, nur wenn es dazu etwas zu sagen gibt.
   local st=off
   case $STAGE in 1) st=on ;; 2) st=extreme ;; esac
-  app --es kind status --ei pct "$1" --ei mv "$2" --es cable "$3" --es limit "$4" --es saver $st --es extreme "$XST"
+  GSENT=$GS
+  app --es kind status --ei pct "$1" --ei mv "$2" --es cable "$3" --es limit "$4" --es saver $st --es extreme "$XST" \
+    ${CHARGER:+--es charger "$CHARGER"} ${GS:+--es gentle "$GS"}
 }
 warn() {    # <reason low|empty|empty_weak|empty_noshutdown|no_input> <pct> <mv> – mit Ton (Kanal „Warnungen“) und Vibration
   WARNT=1
-  app --es kind warn --es reason "$1" --ei pct "$2" --ei mv "$3"
+  app --es kind warn --es reason "$1" --ei pct "$2" --ei mv "$3" ${CHARGER:+--es charger "$CHARGER"} ${GS:+--es gentle "$GS"}
   cmd vibrator_manager synced oneshot 800 >/dev/null 2>&1
 }
 notice() {  # <reason limit_unsupported|limit_failed|extreme_app_missing> <pct> <mv> – Hinweis mit Ton aus dem Kanal "Warnungen" (v8)
@@ -109,6 +111,11 @@ HIST=""; RETIRE=0; WARNED20=0; N=0; LOWC=0; PAUSED=0; RFAIL=0; NOSUP=0; NIC=0
 # Ladegrenze, v8: LFAIL = der Schalter wirkt nicht oder lässt sich nicht setzen (Grenze für diesen Lauf aus),
 # INEFF/PFAIL = Zähler dafür, NOTED = der Hinweis an die App ist für dieses Einschalten schon geschickt
 LFAIL=0; INEFF=0; PFAIL=0; NOTED=0
+# v11, Schnellladegerät: FAST = es steckt eines, JUMP = die Spannung ist dort gesprungen (gilt bis zum Abstecken), JW = davor ist schon
+# gewarnt, OLD/OLDON/OLDT = Spannung, Kabel und Zeit der vorigen Messung, NOWP = die Ladegrenze hat in dieser Runde angehalten.
+# GS = Zustand des ruhigen Ladens (leer = nicht eingerichtet), GSENT = was die App davon weiß, GW = inotifyd beobachtet ihn.
+# CHARGER = was die App zum Ladegerät sagen soll: gentle|trouble|alarm, leer = nichts Besonderes. RAWC = Kabelzustand ohne das.
+FAST=0; JUMP=0; JW=0; OLD=""; OLDON=0; OLDT=0; NOWP=0; GS=""; GSENT=""; GW=0; CHARGER=""; RAWC=none
 
 # --- Sparstufen (v9). STAGE = geltende Stufe 0|1|2, XST = Extrem-Modus auf diesem Gerät ok|unsupported|app_missing.
 # L1/L2 = Schwelle 1/2 unterschritten (mit Abstand beim Verlassen), LATCH = am Kabel spürbar geladen, CC/DISC/BAD = Zähler der
@@ -144,6 +151,25 @@ read_settings() {   # Einstellungen der App (jede Runde und nach jedem Weckruf n
   RQID=$(settings_get "$c" extreme_request_id 0 0 2147483647)
   SRQ=$(settings_get "$c" saver_request 0 0 1)
   SRQID=$(settings_get "$c" saver_request_id 0 0 2147483647)
+  # Fehlt der Schlüssel (ältere App, Daten gelöscht), gilt an: Das schützt, und ausschalten könnte es dann niemand mehr
+  GT_ON=$(settings_get "$c" gentle_enabled 1 0 1)
+}
+
+gentle_step() {     # Ruhiges Laden: den Schalter der App weitergeben und nachsehen, was das Hilfsskript dazu sagt
+  gentle_switch "$GT_ON"; GS=$(gentle_state)
+}
+
+charger_now() {     # setzt CHARGER und CABLE: Was soll die App zum Ladegerät sagen?
+  CHARGER=""; CABLE=$RAWC
+  if [ "$GS" = alarm ]; then CHARGER=alarm
+  elif [ $FAST = 1 ]; then
+    case "$GS" in
+      on|ending) CHARGER=gentle ;;
+      *) if [ $NIC -ge 2 ] || { [ $JUMP = 1 ] && [ "$RAWC" != charging ]; }; then CHARGER=trouble; fi ;;
+    esac
+  fi
+  # Angehalten hat die Anzeige dann zwar, "Ladegrenze erreicht" stimmt aber nicht: Geladen ist fast nichts
+  case "$CHARGER" in trouble|alarm) [ "$CABLE" != limit ] || CABLE=idle ;; esac
 }
 
 saver_count() {     # Zähler, nur in der Messrunde: Ein Weckruf ist keine Messung (zwei schnelle Tipps wären sonst zwei Messungen)
@@ -371,19 +397,22 @@ saver_update() {    # <messrunde 0|1> – Sparschritt; meldet der App sofort, we
   local old="$STAGE $XST" rl="$RL $SRL"
   XNOTE=0; saver_step "$1"
   # Eine Warnung aus diesem Durchlauf bleibt bis zur nächsten Messung stehen, außer die App wartet auf die Antwort zu einem Wunsch
-  if [ "$RL $SRL" != "$rl" ] || { [ "$STAGE $XST" != "$old" ] && [ $WARNT = 0 ]; }; then notify "$NPCT" "$NMV" "$CABLE" "$LIM"; fi
+  # oder auf den Zustand des ruhigen Ladens
+  if [ "$RL $SRL" != "$rl" ] || [ "$GS" != "$GSENT" ] || { [ "$STAGE $XST" != "$old" ] && [ $WARNT = 0 ]; }; then notify "$NPCT" "$NMV" "$CABLE" "$LIM"; fi
   [ $XNOTE = 0 ] || notice extreme_app_missing "$NPCT" "$NMV"
 }
 
-wake_start() {      # inotifyd weckt die Schleife, sobald die App die Einstellungen speichert oder das Modul abgeschaltet wird
-  local d m=""
+wake_start() {      # inotifyd weckt die Schleife, sobald die App die Einstellungen speichert, das Modul abgeschaltet wird oder das
+  # Hilfsskript für das ruhige Laden einen neuen Zustand meldet
+  local d m="" g=""
   d=${SETTINGS%/*}
   command -v inotifyd >/dev/null 2>&1 && [ -d "$d" ] || return 0
   [ -d "$AKKU_MODDIR" ] && m="$AKKU_MODDIR:n"
+  GW=0; if gentle_here; then GW=1; g="$GENTLE_DIR:y"; fi
   rm -f "$PIDF.wake"; mkfifo "$PIDF.wake" 2>/dev/null || return 0
   exec 3<>"$PIDF.wake"
-  # shellcheck disable=SC2086  # $m ist leer oder genau ein Pfad ohne Leerzeichen
-  inotifyd - "$d:yw" $m > "$PIDF.wake" 2>/dev/null 3>&- &
+  # shellcheck disable=SC2086  # $m und $g sind leer oder genau ein Pfad ohne Leerzeichen
+  inotifyd - "$d:yw" $m $g > "$PIDF.wake" 2>/dev/null 3>&- &
   IPID=$!; WAKE=1
 }
 
@@ -402,12 +431,12 @@ wait_round() {      # <sekunden> – bis zur nächsten Messrunde. Ein Weckruf we
         # Ein beobachteter Ordner ist weg (Daten der App gelöscht, App neu installiert). Den neuen bemerkt nur ein neues
         # inotifyd, das startet die nächste Runde.
         x*) kill "$IPID" 2>/dev/null; WAKE=0; continue ;;
-        *"${SETTINGS##*/}"*|*disable|*remove) ;;
+        *"${SETTINGS##*/}"*|*disable|*remove|*zustand) ;;
         *) continue ;;
       esac
       # shellcheck disable=SC3045
       while read -t 0.3 L <&3 2>/dev/null; do :; done        # ein Speichern löst drei Ereignisse aus
-      WARNT=0; read_settings; saver_update 0
+      WARNT=0; read_settings; gentle_step; charger_now; saver_update 0
     elif [ $(( $(date +%s) - t )) -lt 1 ] && [ $rest -gt 1 ]; then
       n=$(( n + 1 )); [ $n -ge 3 ] && WAKE=2                 # read kehrt sofort zurück: lieber schlafen als im Kreis laufen
     fi
@@ -438,14 +467,18 @@ while :; do
   # Lebenszeichen für den Wächter, Einstellungen der App (jede Runde neu, Ungültiges = Standard). Der Horcher startet vor dem Lesen:
   # Sonst ginge eine Änderung während der ersten Runde bis zur nächsten Messung verloren.
   : > "$PIDF.hb" 2>/dev/null
+  # Das Hilfsskript für das ruhige Laden kann später dazukommen, dann beobachtet ein neues inotifyd auch dessen Ordner.
+  if [ $WAKE = 1 ] && [ $GW = 0 ] && gentle_here; then kill "$IPID" 2>/dev/null; WAKE=0; fi
   if [ $WAKE = 0 ] || { [ $WAKE = 1 ] && ! kill -0 "$IPID" 2>/dev/null; }; then WAKE=0; wake_start; fi
-  read_settings
+  read_settings; gentle_step; NOWP=0
 
   # Ladegrenze aus: ein gescheiterter Versuch ist vergessen. Beim nächsten Einschalten wird neu versucht und neu hingewiesen.
   if [ "$CL_ON" != 1 ]; then LFAIL=0; PFAIL=0; NOTED=0; NOSUP=0; fi
 
-  # Ladegrenze: der Schalter wird nur angefasst, solange die Grenze an ist oder das Skript angehalten hat
-  if [ "$BACKEND" != none ] && { { [ "$CL_ON" = 1 ] && [ $LFAIL = 0 ]; } || [ $PAUSED = 1 ]; }; then
+  # Ladegrenze: der Schalter wird nur angefasst, solange die Grenze an ist oder das Skript angehalten hat. Im Alarm des ruhigen Ladens
+  # gehört er dem Hilfsskript: Es hält den Strom auf 0, bis abgesteckt ist (v11).
+  if [ "$GS" = alarm ]; then :
+  elif [ "$BACKEND" != none ] && { { [ "$CL_ON" = 1 ] && [ $LFAIL = 0 ]; } || [ $PAUSED = 1 ]; }; then
     # Als angehalten gilt nur: das Skript hat angehalten UND der Schalter hält an. Hat jemand anderes
     # (etwa der Wächter nach einem Tiefschlaf) freigegeben, gilt das; ein erneutes Anhalten startet wieder einen Wächter.
     if [ $PAUSED = 1 ] && [ $RFAIL = 0 ] && limit_enabled "$BACKEND" "$QB"; then
@@ -459,7 +492,7 @@ while :; do
       pause)
         [ "$BACKEND" = restrict ] && RCUR=$(restrict_cur_prev "$QB")
         if limit_pause "$BACKEND" "$QB"; then
-          PAUSED=1; RFAIL=0; PFAIL=0; INEFF=0; echo "charge limit: paused at $OCV"
+          PAUSED=1; NOWP=1; RFAIL=0; PFAIL=0; INEFF=0; echo "charge limit: paused at $OCV"
           start_guard
         elif limit_release "$BACKEND" "$QB" "$RCUR"; then
           # nichts halb Gesetztes zurückgelassen; nach 2 Versuchen in Folge gilt der Schalter als unbrauchbar
@@ -506,6 +539,21 @@ while :; do
   fi
   [ $OK = 1 ] && [ $PAUSED = 1 ] && [ $RFAIL = 0 ] && limit_paused "$BACKEND" "$QB" && CABLE=limit
 
+  # Schnellladegerät (v11): Ist die Spannung dort gesprungen, statt langsam zu steigen (voltage_jump)? Und kommt am Kabel überhaupt etwas
+  # im Akku an? Im Alarm zählt das nicht, dann hält das Hilfsskript den Strom an. Fehlmessung: Alles bleibt, wie es war.
+  RAWC=$CABLE; NPREV=$NIC
+  if [ $OK = 1 ]; then
+    T=$(date +%s); FAST=0
+    if [ "$ONLINE" = 1 ] && fast_charger "$(rd "$QB/usb_real_type")" "$(kilo "$PS/usb/voltage_now")"; then FAST=1; fi
+    if [ $FAST = 0 ]; then JUMP=0; JW=0
+    elif [ $JUMP = 0 ] && voltage_jump "$OLD" "$OLDON" $(( T - OLDT )) "$OCV" $NOWP "$CL_MV"; then
+      JUMP=1; echo "$(date '+%Y-%m-%d %H:%M:%S') fast charger: voltage jumped from $OLD to $OCV, $(charge_diag) gentle=${GS:-none}" >> "$CHLOG"
+    fi
+    OLD=$OCV; OLDON=$ONLINE; OLDT=$T
+    [ "$GS" = alarm ] || NIC=$(noinput_count $NIC "$ONLINE" "$IIN_MA" $PAUSED "$OCV" "$ICHG_MA" "$(source_ma)")
+  fi
+  charger_now
+
   LIM=$(limit_state "$BACKEND" $LFAIL)
   notify "$NPCT" "$NMV" "$CABLE" "$LIM"
 
@@ -517,10 +565,9 @@ while :; do
   # Kabel steckt, aber im Akku kommt nichts an (v7: kein Eingang, v9: auch wenn das Kabel nur das Handy versorgt).
   # Nach 2 Messungen in Folge die Freigabe noch einmal schicken: In der Ladesoftware können noch die 0 A einer Pause stehen,
   # siehe lineage_free. Ab 5 warnen. Beides alle 30 Messungen erneut. Diagnose in charging.log, beim Ende eines gemeldeten
-  # Vorfalls eine Abschlusszeile. Fehlmessung: Zähler bleibt.
-  if [ $OK = 1 ]; then
-    NPREV=$NIC
-    NIC=$(noinput_count $NIC "$ONLINE" "$IIN_MA" $PAUSED "$OCV" "$ICHG_MA" "$(source_ma)")
+  # Vorfalls eine Abschlusszeile. Nach einem Sprung am Schnellladegerät (v11) sofort warnen, einmal bis zum Abstecken.
+  if [ "$CHARGER" = trouble ] && [ $JUMP = 1 ] && [ $JW = 0 ]; then JW=1; warn no_input "$NPCT" "$NMV"; fi
+  if [ $OK = 1 ] && [ "$GS" != alarm ]; then
     NWHAT="no input"; [ "$IIN_MA" -ge 50 ] && NWHAT="no current into the battery"
     if [ $(( NIC % 30 )) = 2 ] && [ "$BACKEND" = lineage ] && [ "$CL_ON" = 1 ] && [ $LFAIL = 0 ]; then
       limit_release "$BACKEND" "$QB"

@@ -10,6 +10,7 @@ mkdir -p "$T/d" "$T/sys/class/qcom-battery" && cp "$M"/files/*.sh "$T/d/" || { e
 ok()  { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
 AKKU_DIR="$T/d"; AKKU_SYSROOT="$T/sys"; AKKU_SERVICED="$T/service.d"; AKKU_MODDIR="$T/mod"; export AKKU_DIR AKKU_SYSROOT AKKU_SERVICED AKKU_MODDIR
+GENTLE_DIR="$T/sanft"; export GENTLE_DIR     # nie das echte Hilfsskript für das ruhige Laden (v11)
 . "$HERE/fake_android.sh"; fake_android "$T/fa"; fake_cpufreq "$T/sys/devices/system/cpu/cpufreq"
 . "$T/d/akku_lib.sh"; SAVER_STATE="$T/d/saver.state"; . "$T/d/saver_lib.sh"
 S="$AKKU_SERVICED/fallback-battery-gauge-cleanup.sh"; NODE="$T/sys/class/qcom-battery/charging_enabled"
@@ -20,6 +21,10 @@ echo 0 > "$NODE"; st_put xoff 1; : > "$FA/calls"; sh "$M/uninstall.sh"
 [ -e "$S" ] && bad "a: Skript ohne Anlass angelegt" || ok
 [ -e "$SAVER_STATE" ] && bad "a: Zustandsdatei bleibt liegen" || ok
 [ "$(cat "$NODE")" = 1 ] && ok || bad "a: Laden nicht freigegeben"
+[ -e "$GENTLE_DIR" ] && bad "a: Ordner für das ruhige Laden angelegt" || ok
+# a2) ruhiges Laden war aus: Ohne die App könnte es niemand mehr einschalten -> der Schalter ist weg, das Hilfsskript bleibt
+mkdir "$GENTLE_DIR"; echo 0 > "$GENTLE_DIR/schalter"; : > "$GENTLE_DIR/sanftladen.sh"; sh "$M/uninstall.sh"
+[ "$(ls "$GENTLE_DIR")" = sanftladen.sh ] && ok || bad "a2: [$(ls "$GENTLE_DIR")]"
 # b) eine Stufe ist noch offen -> uninstall.sh ruft selbst nichts auf, legt aber genau ein ausführbares Skript an
 brakes_on 0; ex_on; [ "$(zustand)" = "1 $CPU_SAVE 30000 on" ] && ok || bad "b: Vorbedingung [$(zustand)]"
 : > "$FA/calls"; sh "$M/uninstall.sh"
