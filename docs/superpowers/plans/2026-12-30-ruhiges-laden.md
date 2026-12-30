@@ -1,6 +1,6 @@
 # Ruhiges Laden am Schnellladegerät (v11) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Ein Schalter in der App steuert das Hilfsskript für das ruhige Laden, eine Zeile zeigt dessen wirklichen Zustand, und am Schnellladegerät sagt die Anzeige klar, wenn dort nicht richtig geladen wird.
 
@@ -43,7 +43,7 @@
 - `fast_charger <usb_real_type> <kabel mV>`
 - `voltage_jump <ocv vorher|leer> <kabel vorher 0|1> <sekunden seither> <ocv> <gerade angehalten 0|1> <grenze mV>`
 
-- [ ] **Step 1: Tests**
+- [x] **Step 1: Tests**
   - `fast_charger`: `PD_PPS 5000`, `HVDCP 5000`, `HVDCP_3 5000`, `PD 9000`, `? 6001` → 0; `PD 5230`, `USB_DCP 5000`, `Unknown ?`, `PD 6000` → 1.
   - `voltage_jump`: `3990 0 318 4538 1 4300` → 0; `4265 1 61 4530 1 4300` → 0; `4166 1 61 4265 0 4300` → 1; `'' 0 0 4538 1 4300` → 1; `3990 1 181 4538 1 4300` → 1; `3990 1 180 4538 0 4300` → 0; `3344 0 1400 3542 0 4300` → 1; `3578 1 61 3800 0 4300` → 1; `4180 1 61 4310 1 4300` → 0; `4201 1 61 4310 1 4300` → 1.
   - `limit_enabled`/`limit_paused lineage` mit `charging_enabled` 0 und 1/3000000 → frei, nicht angehalten; mit 1/0 und mit 0/0 → angehalten, nicht frei; ohne `restrict_*` wie bisher.
@@ -51,10 +51,10 @@
   - `gentle_state`: kein Ordner, kein `zustand` → leer; lebender Prozess mit `on` → `on`; unbekannte Kennung → `stopped`; toter Prozess und fremder Prozess → `stopped`.
   - `gentle_switch`: ohne Hilfsskript wird nichts angelegt; 0 → Datei `0`; noch einmal 0 → nicht neu geschrieben; 1 ohne Datei → keine Datei; 1 nach 0 → `1`.
   - `guard_test.sh`: Anzeige weg, Laden nur begrenzt (1/3000000) → der Wächter endet, ohne etwas zu schreiben.
-- [ ] **Step 2:** `AKKU_DIR=module/files dash tests/akku_test.sh`. Expected: FAIL, weil die Funktionen fehlen.
-- [ ] **Step 3:** Umsetzen. `lineage_free` schreibt weiter zweimal die 1 und gelingt, wenn beide Schreibvorgänge angenommen wurden und danach `limit_enabled` gilt.
-- [ ] **Step 4:** Dieselben Tests mit dash, bash und auf dem Handy. Expected: PASS.
-- [ ] **Step 5:** Commit.
+- [x] **Step 2:** `AKKU_DIR=module/files dash tests/akku_test.sh`. Expected: FAIL, weil die Funktionen fehlen.
+- [x] **Step 3:** Umsetzen. `lineage_free` schreibt weiter zweimal die 1 und gelingt, wenn beide Schreibvorgänge angenommen wurden und danach `limit_enabled` gilt.
+- [x] **Step 4:** Dieselben Tests mit dash, bash und auf dem Handy. Expected: PASS.
+- [x] **Step 5:** Commit.
 
 ### Task 2: Anzeige
 
@@ -64,7 +64,7 @@
 - Consumes: alles aus Task 1.
 - Produces: `--es charger gentle|trouble|alarm`, `--es gentle <kennung>` am Ende von `status` und `warn`. Variablen `GT_ON` (Schalter), `GS` (Kennung), `FAST`, `JUMP`, `CHARGER`.
 
-- [ ] **Step 1: Tests** in neuen Gruppen `sanft1` bis `sanft4`. `sanft <kennung>` schreibt `zustand` wie das Hilfsskript; der Prozess dazu ist ein schlafendes Skript mit demselben Namen im Testordner.
+- [x] **Step 1: Tests** in neuen Gruppen `sanft1` bis `sanft4`. `sanft <kennung>` schreibt `zustand` wie das Hilfsskript; der Prozess dazu ist ein schlafendes Skript mit demselben Namen im Testordner.
   - `g1` ohne Hilfsskript: Der Status endet wie in Version 10 mit `--es extreme ok`, und im Ordner wird nichts angelegt.
   - `g1b` mit Hilfsskript, `on`: Status mit `--es gentle on`, ohne `charger`. `gentle_enabled=0` speichern → `schalter` ist in 5 s `0`; dann `zustand` auf `off` → Status mit `--es gentle off` in 5 s, ohne neue Messung. `gentle_enabled=1` → `1`. Einstellungen gelöscht → `1`.
   - `g1c` der Prozess endet → `--es gentle stopped`.
@@ -75,11 +75,11 @@
   - `g5b` dasselbe mit `off` → die Warnung trägt `--es gentle off`. Mit `on` → kein `trouble`, Status `limit`.
   - `g6` Schnellladegerät, 3,80 V, kein Eingang: ab der zweiten Messung `--es charger trouble`, nach fünf die Warnung mit `--es charger trouble`.
   - `g7` derselbe Sprung an einem einfachen Netzteil (`PD`, 5,2 V) → `limit` wie bisher, keine Warnung.
-- [ ] **Step 2:** Am Handy in der Nachbildung: `sh akkuanzeige_test.sh sanft1 sanft2 sanft3 sanft4`. Expected: FAIL in jeder Gruppe.
-- [ ] **Step 3:** Umsetzen. Reihenfolge in der Messrunde: Einstellungen, `gentle_step`, Schnellladegerät, Ladegrenze (nicht bei Alarm), Zähler ohne Strom, Sprung, `CHARGER`, Status, Warnungen. Ein Weckruf durch `zustand` meldet sofort, wenn die App den Zustand noch nicht kennt.
-- [ ] **Step 4:** Dieselben Gruppen → PASS, dann alle Reihen.
-- [ ] **Step 5:** Absichtlich kaputte Fassungen, jede muss auffallen.
-- [ ] **Step 6:** Commit.
+- [x] **Step 2:** Am Handy in der Nachbildung: `sh akkuanzeige_test.sh sanft1 sanft2 sanft3 sanft4`. Expected: FAIL in jeder Gruppe.
+- [x] **Step 3:** Umsetzen. Reihenfolge in der Messrunde: Einstellungen, `gentle_step`, Schnellladegerät, Ladegrenze (nicht bei Alarm), Zähler ohne Strom, Sprung, `CHARGER`, Status, Warnungen. Ein Weckruf durch `zustand` meldet sofort, wenn die App den Zustand noch nicht kennt.
+- [x] **Step 4:** Dieselben Gruppen → PASS, dann alle Reihen.
+- [x] **Step 5:** Absichtlich kaputte Fassungen, jede muss auffallen.
+- [x] **Step 6:** Commit.
 
 ### Task 3: App
 
@@ -91,28 +91,40 @@
 - `enum class GentleLine { ACTIVE, OFF, ENDING, CHECKING, WAITING, ROM, CRASH, SILENT, ALARM, STOPPED, NO_ANSWER }` mit `problem: Boolean` und `text(): Int`; `gentleLine(wanted: Boolean, state: GentleState, late: Boolean): GentleLine`.
 - `enum class Charger { NORMAL, GENTLE, TROUBLE, ALARM }`; `Update.Status` und `Update.Warn` bekommen `charger`, `Warn` zusätzlich `gentleOff: Boolean`.
 
-- [ ] **Step 1: Tests**
+- [x] **Step 1: Tests**
   - `GentleTest`: jede Kennung, unbekannt und fehlend → `null`; Tabelle für `gentleLine` (alle Zustände mal Wunsch mal `late`); `problem` nur bei `ROM`, `CRASH`, `SILENT`, `ALARM`, `STOPPED`, `NO_ANSWER`.
   - `SettingsTest`: Standard, Hin- und Rückweg, fehlender Schlüssel aus Version 10 → an.
   - `UpdateTest`: Status und Warnung mit und ohne die neuen Angaben, unbekannter Wert → `NORMAL`.
   - `StringsTest`: `gentle` in der Liste der Schalter; der Abschnitt ist im Layout anfangs ausgeblendet.
-- [ ] **Step 2:** Übersetzen und testen. Expected: FAIL, weil die neuen Namen fehlen.
-- [ ] **Step 3:** Umsetzen, Texte in drei Sprachen.
-- [ ] **Step 4:** Übersetzen und testen. Expected: alle Tests grün.
-- [ ] **Step 5:** Commit.
+- [x] **Step 2:** Übersetzen und testen. Expected: FAIL, weil die neuen Namen fehlen.
+- [x] **Step 3:** Umsetzen, Texte in drei Sprachen.
+- [x] **Step 4:** Übersetzen und testen. Expected: alle Tests grün.
+- [x] **Step 5:** Commit.
 
 ### Task 4: Texte, Gerätetest, Version
 
 **Files:** Modify `README.md`, `README.zh-CN.md`, `CHANGELOG.md`, `module/module.prop`, `tests/app_test.sh`
 
-- [ ] README (en, de, zh): Funktionsliste, Tabelle der Einstellungen, eigener Abschnitt mit der Schnittstelle, Beispiel fürs Protokoll, Hilfe zu „Charging not working“, Rückkehr zu Version 10.
-- [ ] CHANGELOG `[11]`, `module.prop` 11.
-- [ ] `app_test.sh`: Statustexte `gentle`, `trouble` und `alarm`, Warnung mit `trouble`, Abschnitt in den Einstellungen mit und ohne Zustand.
-- [ ] Commit.
+- [x] README (en, de, zh): Funktionsliste, Tabelle der Einstellungen, eigener Abschnitt mit der Schnittstelle, Beispiel fürs Protokoll, Hilfe zu „Charging not working“, Rückkehr zu Version 10.
+- [x] CHANGELOG `[11]`, `module.prop` 11.
+- [x] `app_test.sh`: Statustexte `gentle`, `trouble` und `alarm`, Warnung mit `trouble`, Abschnitt in den Einstellungen mit und ohne Zustand.
+- [x] Commit.
 
 ### Task 5: Abschluss
 
-- [ ] Hilfsskript mit Schalter und Zustand, mit eigenen Tests (liegt nicht in diesem Repo), dazu ein gemeinsamer Lauf mit der neuen Anzeige.
+- [x] Hilfsskript mit Schalter und Zustand, mit eigenen Tests (liegt nicht in diesem Repo), dazu ein gemeinsamer Lauf mit der neuen Anzeige.
 - [ ] Alle Reihen auf dem Mac (dash, bash) und am Handy in der Nachbildung, ShellCheck, `scripts/check-personal-data.sh`.
 - [ ] Unabhängige Durchsicht; Befunde testgetrieben beheben.
 - [ ] Nach Rückfrage: hochladen, CI baut die App, installieren, Prüfungen am Gerät.
+
+## Abweichungen beim Bauen
+
+- **`uninstall.sh` löscht `schalter`.** Sonst bliebe das ruhige Laden nach dem Entfernen des Moduls aus, und nichts könnte es wieder einschalten. Fehlt die Datei, gilt „an“.
+- **Ein Sprung zählt nur, solange kein Strom fließt.** Lädt es danach doch, meldet der Status keine Störung.
+- **`--es charger` und `--es gentle` stehen in jeder Warnung,** nicht nur in der zu fehlendem Strom.
+- **Die Zeile in `charging.log` entsteht bei jedem Sprung,** egal was das Hilfsskript meldet.
+- **Kommt das Hilfsskript erst später dazu,** startet die Anzeige ihre Beobachtung neu und meldet dann auch seine Zustände sofort.
+- **Auch „Aus“ steht in der App in Rot.** So steht es im Entwurf („Was gegen ein Schnellladegerät spricht, steht in Rot“), im Plan fehlte es.
+- **Ein gemeldeter Zustand gilt nur bis zum nächsten Start des Handys.** Die App merkt sich dazu, der wievielte Start es ist. Sonst stünde nach einem neuen ROM ohne Root weiter „Aktiv, passt zu diesem ROM“ da, weil niemand mehr etwas meldet.
+- **Die Knöpfe der Rückfrage** heißen in den Texten jetzt `off_confirm` und `off_cancel`, weil zwei Schalter sie benutzen.
+- **Zusätzliche Testgruppen `sanft5` bis `sanft7`.** Sechs von 28 absichtlich kaputten Fassungen waren zuerst nicht aufgefallen.

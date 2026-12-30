@@ -86,6 +86,7 @@ stoßweise oder gar nicht. Ist der Schalter an, lädt es dort gleichmäßig mit 
 - Der Schalter zeigt den Wunsch, die Zeile darunter den gemeldeten Zustand. Was gegen ein Schnellladegerät spricht, steht in Rot.
 - Passen Wunsch und Zustand nicht zusammen, steht dort bis zu zehn Sekunden „Moment …“, danach „Modul antwortet nicht“.
 - Vor dem Ausschalten fragt die App nach, wie beim Herunterfahren.
+- Ein gemeldeter Zustand gilt nur bis zum nächsten Start des Handys. Meldet danach niemand mehr etwas, etwa nach einem neuen ROM ohne Root, steht dort „Modul antwortet nicht“ statt „Aktiv“.
 
 ## Protokoll
 
