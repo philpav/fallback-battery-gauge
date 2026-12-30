@@ -169,7 +169,8 @@ am start -W -n $P/.SettingsActivity >/dev/null 2>&1; sleep 2
 dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|ResumedActivity" | grep -q "$P/.SettingsActivity" && ok || bad "s: Einstellungen nicht im Vordergrund (Display entsperrt?)"
 UI=/data/local/tmp/akku_ui.xml; SEITE=/data/local/tmp/akku_seite.xml
 dump() { rm -f $UI; uiautomator dump $UI >/dev/null 2>&1; cat $UI >> $SEITE 2>/dev/null; }
-seite() { rm -f $SEITE; input swipe 500 600 500 1900 200; sleep 1; dump; input swipe 500 1800 500 500 200; sleep 1; dump; }
+# Eine heruntergezogene Benachrichtigungsleiste verdeckt die Seite, und die Zurück-Taste schließt dann nur sie. Deshalb erst zuklappen.
+seite() { cmd statusbar collapse; rm -f $SEITE; input swipe 500 600 500 1900 200; sleep 1; dump; input swipe 500 1800 500 500 200; sleep 1; dump; }
 zeigt() { grep -q "$@" $SEITE 2>/dev/null; }
 schalter() { zeigt "text=\"$1\"[^>]* checked=\"$2\"[^>]* enabled=\"$3\""; }                 # <text> <ein true|false> <bedienbar true|false>
 seite; zeigt "Not available on this device: the kernel has no charging switch." && ok || bad "h6: Hinweis fehlt in den Einstellungen"
