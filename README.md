@@ -51,6 +51,11 @@ module turns them into a usable estimate.
   again after 2 readings. Each case is written to `charging.log` with diagnostic
   values (charger type, USB voltage, input current limit, moisture detection,
   battery health).
+- **Message at fast chargers** (since v11): some fast chargers only push the
+  voltage up when the phone cannot read the battery, and hardly charge it. The
+  app then says so instead of `charge limit reached`. On devices with a helper
+  for it, a switch in the app makes the phone charge gently there. See
+  [Fast chargers](#fast-chargers).
 - **Clean shutdown** (on by default, at 3.40 V):
   - Triggers when the load-corrected voltage is at or below the shutdown
     voltage in two readings in a row and the battery is not being charged.
@@ -86,6 +91,7 @@ Tap the app icon to open the settings:
 | Setting | Default | Choices |
 |---|---|---|
 | Charge limit | off | stop charging at ≈80 % (4.18 V), ≈85 % (4.24 V), ≈90 % (4.30 V) or ≈95 % (4.385 V) |
+| Gentle charging at fast chargers | on | on or off; only there on devices with the helper (since version 11), see [Fast chargers](#fast-chargers) |
 | Shut down when empty | on | at 3.30, 3.35, 3.40, 3.45 or 3.50 V |
 | Battery Saver now | off | on or off at any time (since version 10) |
 | Extreme mode now | off | on or off at any time, also as a quick settings tile |
@@ -120,7 +126,9 @@ touches the stock switches when they are in the paused state (`restrict_chg`
 `1` and `restrict_cur` `0`): then it releases them at start, stop and boot.
 It cannot tell whether it or another tool left them like that. A restriction
 to a current above zero is left alone while the limit is off; while the limit
-pauses and resumes, its `restrict_chg` flag is reset to `0`.
+pauses and resumes, its `restrict_chg` flag is reset to `0`. Such a
+restriction counts as charging. Since version 11 this also holds for the
+LineageOS switch, although `charging_enabled` reads `0` then.
 
 **Self-check and hints (since version 8).** After pausing, the script checks
 that the battery really stops charging. If more than 200 mA still flow into
@@ -153,6 +161,70 @@ or would fight over the switch.
 **Turning the shutdown off** asks first. Without it the phone runs until the
 hardware cuts out at about 2.8 V. Instead of shutting down, the module then
 warns `Battery empty: charge now` once and every 10 minutes after.
+
+## Fast chargers
+
+When the phone cannot read the battery, the charger firmware of the Edge+ 2023
+always reckons with 4.2 V. At a fast charger that negotiates PPS it starts its
+charge pump with that value:
+
+- at 3.87 V or less no current flowed at all;
+- from 3.99 V on the voltage jumped, to as much as 4.54 V, while hardly
+  anything was charged. The charge limit then pauses, at about 70 %.
+
+Plain chargers (5 V) and computers are not affected. The charge limit does not
+help here: while the pump starts, the firmware ignores the switch.
+
+**The message (since version 11).** The module takes a charger for a fast one if
+the phone reports `PD_PPS` or `HVDCP…`, or if the cable carries more than 6 V.
+There the notification says `fast charger not charging properly` if
+
+- the voltage has risen by 200 mV or more to at least 4.20 V since the last
+  reading, or the charge limit has paused although it was still 100 mV or more
+  away at the last reading. A warning with sound follows at once, one per
+  plugging in;
+- or no current arrives in two readings in a row. The warning then comes after
+  five, as with any other charger.
+
+Use a plain charger or a computer then. Re-plugging does not help.
+
+**Gentle charging (since version 11, only with a helper).** The firmware can also
+charge without the pump, steadily at up to 3 A. Switching it to that takes a
+helper script with a small kernel module, and both fit only one kernel and one
+charger firmware. The helper is therefore not part of this module, and the one
+on the test phone is not published. Without a helper the app shows no switch for
+it. With one, the module passes the switch on and shows what the helper reports:
+
+| Line below the switch | Code | Meaning |
+|---|---|---|
+| Active, fits this ROM. | `on` | the notification says `charging gently at the fast charger` there |
+| Off. | `off` | nothing is set, also after a restart |
+| Stays active until you unplug … | `ending` | turned off, but it still applies: ending it at a fast charger could start the pump |
+| Checking… | `start` | the helper is looking whether it fits |
+| Does not fit this ROM. | `rom` | for example after an update of the ROM; nothing was set |
+| Turned off after a crash. | `crash` | the phone crashed while setting it, so the helper leaves it alone |
+| The charging software is not responding. | `silent` | nothing is set as far as the helper knows |
+| Alarm: please unplug … | `alarm` | something is wrong at the fast charger, and the helper holds the current at 0. The module does not touch the charging switch meanwhile |
+| Not running at the moment. | `stopped` | sent by the module when the helper's process is gone |
+
+A line in red means: do not use a fast charger now. „Module not responding“
+means that nobody has acted on the switch within 10 seconds, or that nothing has
+been reported since the phone started, for example because a new ROM has no root
+yet.
+
+A helper for another device needs these files in `/data/adb/sanftladen`:
+
+| File | Written by | Content |
+|---|---|---|
+| `sanftladen.sh` | – | the helper itself. The word `sanftladen` must be in the command line of its process |
+| `zustand` | helper | `<pid> <code>`, one of the codes above except `stopped` |
+| `schalter` | module | `0` = off; anything else, or no file = on |
+
+Both sides write a new file and rename it, and only when something changes. The
+module waits for this rename and then tells the app within a second or two.
+
+Before you go back to a version older than 11, turn gentle charging on: the
+older version has no switch for it, so it would stay off.
 
 ## Power saving
 
@@ -304,6 +376,8 @@ computing happens in the shell script (`module/files/akkuanzeige.sh`, logic in
      --es kind status --ei pct 70 --ei mv 3980 --es cable none --es limit ok --es saver off --es extreme ok
      # cable: none|charging|idle|limit   limit: ok|unsupported|failed (can the charge limit work here?)
      # saver: off|on|extreme (stage in effect)   extreme: ok|unsupported|app_missing
+     # since version 11, only when there is something to say:
+     #   --es charger gentle|trouble|alarm   --es gentle <code>   (see "Fast chargers")
    ```
 
    Warnings use
@@ -466,7 +540,8 @@ it on unless you have a reason.
 The phone's charger chip limits the voltage by itself; on the Edge+ 2023 it
 charges to 4.48 V, the profile for high-voltage cells. Whether an aftermarket
 cell is rated for that is unknown. The optional charge limit stops earlier,
-which also puts less stress on the cell.
+which also puts less stress on the cell. At a PPS fast charger neither is
+enough (see [Fast chargers](#fast-chargers)).
 
 **What if the display dies while the charge limit has paused charging?**
 The watchdog `guard.sh` enables charging again within about a minute (about
@@ -507,7 +582,7 @@ All files of the display are in `/data/local/tmp/akkuanzeige/`.
 cd /data/local/tmp/akkuanzeige
 cat akkuanzeige.out service.out   # start messages, charge limit changes, errors
 cat guard.log                     # what the charge-limit watchdog did
-cat charging.log                  # cases of "cable connected, no current" with diagnostics
+cat charging.log                  # cases of "cable connected, no current" and voltage jumps, with diagnostics
 cat saver.state                   # what power saving has changed and will undo (missing: nothing)
 tail -3 log.csv                   # the last readings, one per minute
 sh akkuanzeige.sh --once          # one reading, e.g. "approx. 70 % · 3.98 V · none"
@@ -573,6 +648,12 @@ case, which helps to find the cause.
 Above about 80 % (4.20 V) there is no such warning: with this battery the
 charger often stops by itself there and reports "Over voltage" (see
 `plugged in, NOT charging`). That is expected and re-plugging does not help.
+
+**`This fast charger does not charge properly`**
+The voltage has jumped at a fast charger, or no current arrives there (since
+version 11). Use a plain charger or a computer; see
+[Fast chargers](#fast-chargers). If the warning tells you to turn on gentle
+charging, this device has it, and it is off.
 
 **`charge limit reached, not charging`, or charging does not resume**
 The charge limit has paused charging, which is expected at the limit.
@@ -657,7 +738,7 @@ module/            contents of the installable zip
 android/           the companion app (Kotlin, no AndroidX, no internet)
   app/src/main/…   UpdateReceiver (root-only), Notifier (number icon), Update (display model),
                    SettingsActivity + Settings (settings.conf), Saver + ExtremeTileService (saving by hand),
-                   EssentialAppsActivity (long press on the tile), texts in values/, values-de/, values-zh-rCN/
+                   Gentle (gentle charging), EssentialAppsActivity (long press on the tile), texts in values/, values-de/, values-zh-rCN/
   app/src/test/…   unit tests (display model, settings, translations, manifest), run in CI
 update.json        version info for the root manager's update check
 tests/
@@ -759,6 +840,13 @@ Ein Tipp auf das App-Symbol öffnet die Einstellungen:
   beiden Schalter von Motorolas Stock-Kernel. Fehlt beides oder wirkt der
   Schalter nicht, zeigt die App einen Hinweis. Bis Version 7 wirkte die
   Ladegrenze auf dem Stock-ROM nicht.
+- **Ruhiges Laden am Schnellladegerät** (seit Version 11): Standard an.
+  Schnellladegeräte laden einen Akku, den das Handy nicht auslesen kann,
+  stoßweise oder gar nicht. Ist der Schalter an, lädt es dort gleichmäßig mit
+  höchstens 3 A. Dafür braucht es ein eigenes Hilfsskript, das nur zu einem
+  bestimmten Kernel passt und nicht Teil des Moduls ist. Ohne das Hilfsskript
+  fehlt der Schalter. Die Zeile darunter sagt, ob es gerade wirkt und zum ROM
+  passt. Steht sie in Rot, bitte kein Schnellladegerät benutzen.
 - **Herunterfahren:** Standard an. Einstellbar von 3,30 bis 3,50 V,
   abschaltbar nach einer Rückfrage.
 - **Energiesparmodus automatisch** (seit Version 9, dort noch „Automatisch
@@ -783,6 +871,10 @@ Ein Tipp auf das App-Symbol öffnet die Einstellungen:
   Extrem-Energiesparmodus.
 - **Sprache:** Deutsch, Englisch oder vereinfachtes Chinesisch. Ohne eigene
   Wahl folgt die App der Handysprache.
+
+Lädt ein Schnellladegerät nicht richtig, sagt die App das seit Version 11 auch
+ohne Hilfsskript, statt „Ladegrenze erreicht“ zu melden. Nimm dann ein einfaches
+Ladegerät oder den Computer.
 
 Seit Version 9 zählt ein steckendes Kabel nicht mehr als Laden, wenn der Akku
 trotzdem leerer wird. Dann warnt das Modul und fährt das Handy sauber herunter.

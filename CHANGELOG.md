@@ -4,6 +4,25 @@ All notable changes to this module are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions are the module's `versionCode`.
 
+## [11] - unreleased
+
+### Added
+- A clear message at fast chargers. When the phone cannot read the battery, some
+  of them only push the voltage up and hardly charge. The app then says „fast
+  charger not charging properly“ and advises a plain charger or a computer.
+  Until now it said „charge limit reached“ at about 70 %, or advised to re-plug
+  the cable.
+- Gentle charging at fast chargers, for devices with a helper script that is not
+  part of this module: a switch in the app, and below it whether it is active
+  and fits the ROM. On other devices nothing of this appears. The README
+  describes the interface.
+- `charging.log` notes when the voltage jumps at a fast charger.
+
+### Changed
+- A charge current capped by another tool counts as charging, now also with the
+  switch of LineageOS-based kernels, which reads `0` then. Until now the module
+  took it for a pause and lifted the cap at every reading.
+
 ## [10] - 2026-12-30
 
 ### Added
