@@ -14,5 +14,5 @@ export TZ=UTC
 find "$stage" -type d -exec chmod 755 {} +
 find "$stage" -type f -exec chmod 644 {} +
 find "$stage" -exec touch -h -t 202601010000 {} +
-(cd "$stage" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | zip -X -D -q "$out" -@)
+(cd "$stage" && find . -type f ! -name .DS_Store | sed 's|^\./||' | LC_ALL=C sort | zip -X -D -q "$out" -@)
 echo "$out"
