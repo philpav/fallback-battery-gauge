@@ -2,12 +2,12 @@
 
 [中文说明](README.zh-CN.md) · [Kurzfassung (Deutsch)](#kurzfassung-deutsch)
 
-A KernelSU module (tested with BakaSU) and a small companion app that
-estimate the battery charge level when the phone **cannot read the battery's
-fuel gauge**. This typically happens after fitting an aftermarket battery. The
-estimate appears as a number in the status bar. The module shuts the phone
-down cleanly when the battery is empty. Optionally it stops charging at a
-limit and saves power below a level you choose.
+A KernelSU module (tested with BakaSU and KernelSU Next) and a small companion
+app that estimate the battery charge level when the phone **cannot read the
+battery's fuel gauge**. This typically happens after fitting an aftermarket
+battery. The estimate appears as a number in the status bar. The module shuts
+the phone down cleanly when the battery is empty. Optionally it stops charging
+at a limit and saves power below a level you choose.
 
 Module ID on the device: `akkuanzeige`. App: `io.github.philpav.fallbackbatterygauge`,
 shown as „Fallback Battery Gauge“, „Akkuanzeige“ (German) or „电量估算“
@@ -103,8 +103,10 @@ Tap the app icon to open the settings:
 The app saves the settings in its device-protected storage
 (`/data/user_de/0/io.github.philpav.fallbackbatterygauge/files/settings.conf`),
 so the script can read them before the first unlock. The script reads them
-every minute, and since version 9 also as soon as the app saves them; a
-missing or invalid value counts as the default.
+every minute, and since version 9 also as soon as the app saves them. Power
+saving and gentle charging then react within seconds, the charge limit and the
+shutdown with the next reading. A missing or invalid value counts as the
+default.
 
 **Charge limit.** When the load-corrected voltage reaches the limit while a
 cable is connected, the script pauses charging through the kernel's charging
@@ -134,12 +136,12 @@ the script writes `1` at start, stop and boot, which lifts such a restriction.
 **Self-check and hints (since version 8).** After pausing, the script checks
 that the battery really stops charging. If more than 200 mA still flow into
 the battery in two readings in a row, or the switch cannot be set twice in a
-row, it enables charging again and turns the limit off until you switch it
-off and on again. The script reads the settings once a minute, so wait a
-minute between off and on. The app then shows „Charge limit not working: charging did not
-stop“. If the kernel has neither switch, it shows „Charge limit not available
-on this device“. Both come as a notification with sound while the limit is
-on, and as a line under the switch on the settings screen.
+row, it enables charging again and turns the limit off. The app then shows
+„Charge limit not working: charging did not stop“. To try again, turn the limit
+off, wait a minute and turn it on: it follows the switch only with the next
+reading. If the kernel has neither switch, the app shows „Charge limit not
+available on this device“. Both come as a notification with sound while the
+limit is on, and as a line under the switch on the settings screen.
 
 Charging is always enabled again:
 - when the cable is unplugged;
@@ -173,8 +175,10 @@ charge pump with that value:
 - from 3.99 V on the voltage jumped, to as much as 4.54 V, while hardly
   anything was charged. The charge limit then pauses, at about 70 %.
 
-Plain chargers (5 V) and computers are not affected. The charge limit does not
-help here: while the pump starts, the firmware ignores the switch.
+Plain chargers (5 V) and computers are not affected by this. A computer's USB-C
+port can have a different problem, see [Troubleshooting](#troubleshooting). The
+charge limit does not help here: while the pump starts, the firmware ignores the
+switch.
 
 **The message (since version 11).** The module takes a charger for a fast one if
 the phone reports `PD_PPS` or `HVDCP…`, or if the cable carries more than 6 V.
@@ -194,7 +198,10 @@ Use a plain charger or a computer then. Re-plugging does not help. While gentle
 charging (see below) is active, this message does not appear.
 
 **Gentle charging (since version 11, only with a helper).** The firmware can also
-charge without the pump, steadily at up to 3 A. Switching it to that takes a
+charge without the pump, steadily at up to 3 A. On the test phone, Motorola's
+original 68 W charger then charged the battery from 80 to 90 % at a steady
+2.9 A. The voltage stayed below 4.45 V, and the charge limit paused as usual
+(2026-12-30). Switching the firmware to this mode takes a
 helper script with a small kernel module, and both fit only one kernel and one
 charger firmware. The helper is therefore not part of this module, and the one
 on the test phone is not published. Without a helper the app shows no switch for
@@ -318,7 +325,8 @@ settings say „not available on this device“, and the first stage works alone
 **How much it saves.** Do not expect much. On the Edge+ 2023 the CPU limits
 saved about 5 % while scrolling (measured on 2026-12-25, ±2 points). Two
 nights in extreme mode (2026-12-26 and 2026-12-30) used about as much power as
-nights without it: in deep sleep hardly any app is active anyway. The effect during the day has not been
+nights without it: in deep sleep hardly any app is active anyway, and the phone
+itself needs about 2 % per hour. The effect during the day has not been
 measured.
 
 ## How the estimate works
@@ -423,7 +431,8 @@ Without them the installation stops with „Unsupported device“.
 - **Tested:** Motorola Edge+ 2023 (XT2301-1, `rtwo`) with an aftermarket
   „PC51“ battery, on EvolutionX (Android 17, root: BakaSU), on Motorola's
   stock ROM (Android 16, `W1TRS36H.56-13-1-5`, root: KernelSU Next) and on
-  Resurrected Remix (Android 17, root: KernelSU Next).
+  Resurrected Remix (Android 17, root: KernelSU Next). What is new in versions 9
+  to 11 (power saving, fast chargers) has only been tested on Resurrected Remix.
 - **Probably works, untested:** the same phone sold as Edge 40 Pro or
   moto X40 (Chinese model, 4600 mAh battery). The percentages then come from a
   different cell and are only approximate.
@@ -443,7 +452,8 @@ Without them the installation stops with „Unsupported device“.
 
 ## Requirements
 
-- Root with a KernelSU-compatible manager (developed on BakaSU).
+- Root with a KernelSU-compatible manager. Tested with BakaSU and KernelSU Next;
+  others, Magisk included, are untested.
 - The companion app (`fallback-battery-gauge-app-v<N>.apk` in each release),
   with permission to post notifications. Without it the module still vibrates
   for warnings and still shuts down; it just shows nothing. Termux is not
@@ -544,11 +554,19 @@ Yes, in the settings, after a confirmation. The module then only warns. Keep
 it on unless you have a reason.
 
 **Does the module protect the battery from overcharging?**
-The phone's charger chip limits the voltage by itself; on the Edge+ 2023 it
-charges to 4.48 V, the profile for high-voltage cells. Whether an aftermarket
-cell is rated for that is unknown. The optional charge limit stops earlier,
-which also puts less stress on the cell. At a PPS fast charger neither is
-enough (see [Fast chargers](#fast-chargers)).
+Only with the charge limit on. Without it the phone's charger chip decides when
+to stop: on the Edge+ 2023 it charged the aftermarket battery to as much as
+4.51 V (2026-12-05), although the label in the shop's picture gives 4.48 V as
+the limit. The charge limit stops earlier, which also puts less stress on the
+cell. At a PPS fast charger neither is enough without gentle charging (see
+[Fast chargers](#fast-chargers)).
+
+**Can I use a fast charger?**
+Only if the app has the switch „Gentle charging at fast chargers“ and the line
+below it says that it is active and fits the ROM. Otherwise use a plain charger
+(5 V) or a computer. A charger with PPS hardly charges a battery the phone
+cannot read, and can push its voltage up to 4.54 V. See
+[Fast chargers](#fast-chargers).
 
 **What if the display dies while the charge limit has paused charging?**
 The watchdog `guard.sh` enables charging again within about a minute (about
@@ -559,13 +577,17 @@ charging enabled.
 The same watchdog turns it off again and undoes the other changes within about
 a minute. Nothing stays paused after a reboot either.
 
+**How much does extreme mode save?**
+At night practically nothing, because in deep sleep hardly any app is active
+anyway. For the day it has not been measured. See [Power saving](#power-saving).
+
 **How do I change the language?**
 Tap the app icon, then „Change language“ (see [Language](#language)).
 
 **Do I need the app?**
 For the display and the settings, yes. Without it the module still vibrates
 for warnings and still shuts down at 3.40 V, but shows nothing, and the
-charge limit stays off.
+charge limit and power saving stay off.
 
 **Can another app send fake numbers?**
 No. The app's receiver requires a signature-level permission. Root passes
@@ -574,8 +596,9 @@ every permission check; other apps and the ADB shell (UID 2000) do not.
 **What happens when a battery the phone can read is fitted?**
 Once Android reports the same voltage as the PMIC (within 100 mV, and not the
 fixed 4200 mV) for three readings in a row, the module removes its
-notification, enables charging and exits. It starts again at every boot and
-retires again within a few minutes, so uninstall it then.
+notification, enables charging, ends power saving and exits. It starts again at
+every boot and retires again within a few minutes, so uninstall it then. Remove
+a helper for gentle charging as well.
 
 **Does it work on other phones?**
 See [Supported devices](#supported-devices).
@@ -643,14 +666,21 @@ the input current over time.
 **`Charging not working: re-plug the cable`**
 A cable is detected and Android may even say "Charging", but for about
 5 minutes no current has flowed in, or none of it has reached the battery (since
-v9). On the Edge+ 2023 with the unreadable
-battery this happened with chargers that negotiate PPS fast charging, among
-them the original one, and with one particular cable. Another charger (plain
-USB, 5 V) or another cable helped, re-plugging often did not. Also check that
-the USB port is dry (Motorola blocks charging when it detects moisture).
-`charging.log`
-records the charger type, USB voltage, moisture status and health of each
-case, which helps to find the cause.
+v9). Known causes on the Edge+ 2023:
+- The USB-C port of a computer (seen on one computer so far). Right after
+  plugging in, the phone's USB driver reports how much current it may draw, and
+  the charger firmware can then keep the input at 0 until you unplug the cable.
+  `charging.log` shows `real_type=PD` and `icl_ma=0`. It depends on the cable: one
+  USB 2 cable failed every time, a short 10 Gbit/s cable has worked so far. With
+  the phone's USB data connection off while plugging in, the first one charged,
+  too. The module cannot lift this block: re-plug until current flows, or use
+  another cable or a plain charger (5 V).
+- A fast charger with PPS. Since version 11 the app says
+  `This fast charger does not charge properly` there instead (see below).
+- Moisture in the USB port: Motorola blocks charging when it detects any.
+
+`charging.log` records the charger type, USB voltage, input current limit,
+moisture status and health of each case, which helps to find the cause.
 
 Above about 80 % (4.20 V) there is no such warning: with this battery the
 charger often stops by itself there and reports "Over voltage" (see
@@ -783,8 +813,9 @@ sh scripts/device-test.sh --real                # only power saving by hand and 
 time, against a simulated `/sys` and Android. The live display keeps running,
 no setting of the phone is changed, and nothing shuts down or stops real
 charging. With `--app` it also tests the installed app: it pauses the display
-for about two minutes, posts test notifications (with sound) and opens the
-settings screen, so keep the phone unlocked. Install the app before
+for about five minutes, posts test notifications (with sound) and opens the
+settings screen, so keep the phone unlocked and do not touch it. The charge
+limit does not work meanwhile. Install the app before
 (`sh scripts/install-app.sh`).
 
 `--real` simulates only the battery readings. It turns extreme mode on and off
@@ -810,17 +841,16 @@ Module and app share one version: the app reads it from
 ## Limitations
 
 - The script does not hold a wakelock. In deep sleep, readings and therefore
-  the shutdown and the power saving stages can come late. Idle drain is low,
-  so this mostly matters little.
+  the shutdown and the power saving stages can come late. The longest gap so far
+  was 92 minutes. At about 2 % per hour in deep sleep that is about 3 points.
+- At fast chargers with PPS the phone hardly charges without a helper (see
+  [Fast chargers](#fast-chargers)).
 - The CPU limits of power saving are values for the Snapdragon 8 Gen 2. A CPU
   group that does not know its value is left alone. Do not combine them with
   another tool that limits the CPU clock: when a stage ends, the module sets
   every group back to its hardware maximum.
 - Wireless charging is treated as "no cable": the charge limit does not act on
   it, and it does not end a power saving stage.
-- Up to version 7 the charge limit does not work on Motorola's stock ROM,
-  because its kernel lacks the LineageOS charging switch. Version 8 uses the
-  stock kernel's own switches (see [Supported devices](#supported-devices)).
 - This is a stopgap until a battery the phone can read is fitted.
 
 ## Disclaimer
@@ -828,7 +858,7 @@ Module and app share one version: the app reads it from
 Use at your own risk; the software comes without any warranty (see
 [LICENSE](LICENSE)). The module shuts the phone down, can stop charging and can
 pause apps, alarms included.
-Charging an aftermarket cell to 4.48 V has not been assessed. It was
+Charging an aftermarket cell to about 4.5 V has not been assessed. The module was
 developed for one phone and one battery. Issues are welcome, but support is
 not promised.
 
@@ -881,7 +911,8 @@ Ein Tipp auf das App-Symbol öffnet die Einstellungen:
 
 Lädt ein Schnellladegerät nicht richtig, sagt die App das seit Version 11 auch
 ohne Hilfsskript, statt „Ladegrenze erreicht“ zu melden. Nimm dann ein einfaches
-Ladegerät oder den Computer.
+Ladegerät oder den Computer. Fließt am USB-C-Anschluss eines Computers kein
+Strom, steck das Kabel neu an oder nimm ein anderes.
 
 Seit Version 9 zählt ein steckendes Kabel nicht mehr als Laden, wenn der Akku
 trotzdem leerer wird. Dann warnt das Modul und fährt das Handy sauber herunter.
@@ -890,9 +921,9 @@ Stirbt die Anzeige, während das Laden angehalten ist oder gespart wird, macht
 ein Wächter das innerhalb etwa einer Minute rückgängig. Hängt die Anzeige nur,
 dauert es etwa sechs Minuten.
 
-Getestet ist alles nur auf dem Motorola Edge+ 2023 (`rtwo`), unter EvolutionX,
-Motorolas Stock-ROM und Resurrected Remix. Die Nutzung erfolgt auf eigene
-Gefahr.
+Getestet ist alles nur auf dem Motorola Edge+ 2023 (`rtwo`), die Neuerungen der
+Versionen 9 bis 11 nur unter Resurrected Remix, das Übrige auch unter EvolutionX
+und Motorolas Stock-ROM. Die Nutzung erfolgt auf eigene Gefahr.
 
 ## License
 
