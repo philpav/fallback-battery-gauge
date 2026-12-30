@@ -40,11 +40,15 @@ class SettingsActivity : Activity() {
     // v11: the switch for gentle charging shows what the user wants, the line below it what the script reports.
     private val handler = Handler(Looper.getMainLooper())
     private var gentleLate = false
+    private var gentleHeard = false
     private val gentleTimeout = Runnable {
         gentleLate = true
         renderGentle()
     }
-    private val statusArrived: () -> Unit = { renderGentle() }
+    private val statusArrived: () -> Unit = {
+        gentleHeard = true
+        renderGentle()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,8 +151,11 @@ class SettingsActivity : Activity() {
         super.onResume()
         renderSaver()
         renderGentle()
-        // Back from Google's list? Writing the file wakes the script, and it looks at the list again right away.
-        if (SaverStateStore.read(this)?.extreme == ExtremeSupport.APP_MISSING) SettingsStore.write(this, SettingsStore.read(this))
+        // Writing the file wakes the script. Back from Google's list? It looks at the list again right away. And for gentle charging it
+        // always answers, so the line below that switch shows whether the module still runs.
+        if (SaverStateStore.read(this)?.extreme == ExtremeSupport.APP_MISSING || GentleStateStore.read(this) != null) {
+            SettingsStore.write(this, SettingsStore.read(this))
+        }
         // v8: the script reports every minute whether the charge limit can work on this device.
         val hint = findViewById<TextView>(R.id.charge_limit_hint)
         val text = when (LimitStateStore.read(this)) {
@@ -175,6 +182,7 @@ class SettingsActivity : Activity() {
     /** From now on the helper has the usual time to do what the switch says, before the line calls it "not responding". */
     private fun waitForGentle() {
         gentleLate = false
+        gentleHeard = false
         handler.removeCallbacks(gentleTimeout)
         handler.postDelayed(gentleTimeout, ANSWER_TIMEOUT_MS)
     }
@@ -183,7 +191,7 @@ class SettingsActivity : Activity() {
         val report = GentleStateStore.read(this)
         show(R.id.gentle_section, report != null)
         if (report == null) return
-        val line = gentleLine(settings.gentleEnabled, report.stateIn(GentleStateStore.bootCount(this)), gentleLate)
+        val line = gentleLine(settings.gentleEnabled, report.stateIn(GentleStateStore.bootCount(this)), gentleLate, gentleHeard)
         show(R.id.gentle_state, !line.problem)
         show(R.id.gentle_problem, line.problem)
         findViewById<TextView>(if (line.problem) R.id.gentle_problem else R.id.gentle_state).setText(line.text())

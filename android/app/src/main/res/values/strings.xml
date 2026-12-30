@@ -34,7 +34,7 @@
     <string name="warn_no_input_text">Cable detected, but no current flows · %1$s · %2$s</string>
     <string name="warn_fast_title">This fast charger does not charge properly</string>
     <string name="warn_fast_text">Please use a simple charger or a computer · %1$s · %2$s</string>
-    <string name="warn_fast_off_text">Turn on gentle charging in the app or use a simple charger · %1$s · %2$s</string>
+    <string name="warn_fast_off_text">Unplug it, turn on gentle charging in the app and plug it in again. Or use a simple charger · %1$s · %2$s</string>
     <string name="notice_limit_unsupported_title">Charge limit not available on this device</string>
     <string name="notice_limit_unsupported_text">The kernel has no charging switch, the battery charges to full · %1$s</string>
     <string name="notice_limit_failed_title">Charge limit not working: charging did not stop</string>
@@ -49,7 +49,7 @@
     <string name="settings_gentle_info">The phone cannot read this battery. Fast chargers therefore charge it in bursts or not at all. With this switch on, it charges there steadily, at 3 A at most. Simple chargers and the computer charge as usual.</string>
     <string name="gentle_active">Active, fits this ROM.</string>
     <string name="gentle_off">Off. Please do not use a fast charger.</string>
-    <string name="gentle_ending">Stays active until you unplug the fast charger or restart the phone.</string>
+    <string name="gentle_ending">Stays active until you unplug the cable or restart the phone.</string>
     <string name="gentle_checking">Checking…</string>
     <string name="gentle_rom">Does not fit this ROM. Please do not use a fast charger.</string>
     <string name="gentle_crash">Turned off after a crash. Please do not use a fast charger.</string>

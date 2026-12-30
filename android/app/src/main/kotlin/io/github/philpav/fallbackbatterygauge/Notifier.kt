@@ -48,8 +48,9 @@ object Notifier {
             .setShowWhen(false)
             .setOngoing(true)
             .setTimeoutAfter(STATUS_TIMEOUT_MS)
-        // The status never alerts; a warning alerts on every post (sound from the "warnings" channel).
-        if (channel == STATUS_CHANNEL) builder.setOnlyAlertOnce(true)
+        // The status never alerts; a warning alerts on every post (sound from the "warnings" channel), and it can be expanded: what to
+        // do does not always fit on one line.
+        if (channel == STATUS_CHANNEL) builder.setOnlyAlertOnce(true) else builder.setStyle(Notification.BigTextStyle().bigText(text))
         nm.cancel(OLD_WARN_ID)
         nm.notify(ID, builder.build())
     }

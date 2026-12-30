@@ -32,14 +32,29 @@ class GentleTest {
         assertNull(GentleReport(GentleState.ON, 57).stateIn(58))
     }
 
+    // After stop.sh nobody reports any more. The section stays, because the helper is still there, but no state counts.
+    @Test fun report_endsWithTheScript() {
+        val ended = GentleReport(GentleState.ON, 57).ended()
+        for (boot in listOf(0, 57, 58)) assertNull("$boot", ended.stateIn(boot))
+        assertEquals(ended, storedGentleReport(ended.toStored()))
+    }
+
     @Test fun line_noReportSinceTheStart() {
         for (wanted in listOf(true, false)) {
-            assertEquals(GentleLine.WAITING, gentleLine(wanted, null, late = false))
-            assertEquals(GentleLine.NO_ANSWER, gentleLine(wanted, null, late = true))
+            assertEquals(GentleLine.WAITING, gentleLine(wanted, null, late = false, heard = true))
+            assertEquals(GentleLine.NO_ANSWER, gentleLine(wanted, null, late = true, heard = true))
         }
     }
 
-    private fun line(wanted: Boolean, state: GentleState, late: Boolean = false) = gentleLine(wanted, state, late)
+    // The script answers whenever the settings open. If it does not, whatever it said last may no longer be true.
+    @Test fun line_nothingHeardInTime_isNoAnswer() {
+        for (state in GentleState.entries + null) for (wanted in listOf(true, false)) {
+            assertEquals("$wanted $state", GentleLine.NO_ANSWER, gentleLine(wanted, state, late = true, heard = false))
+            assertEquals("$wanted $state", gentleLine(wanted, state, late = false, heard = true), gentleLine(wanted, state, late = false, heard = false))
+        }
+    }
+
+    private fun line(wanted: Boolean, state: GentleState, late: Boolean = false) = gentleLine(wanted, state, late, heard = true)
 
     @Test fun line_agrees() {
         assertEquals(GentleLine.ACTIVE, line(true, GentleState.ON))

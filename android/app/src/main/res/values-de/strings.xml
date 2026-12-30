@@ -33,7 +33,7 @@
     <string name="warn_no_input_text">Kabel erkannt, aber es fließt kein Strom · %1$s · %2$s</string>
     <string name="warn_fast_title">Dieses Schnellladegerät lädt nicht richtig</string>
     <string name="warn_fast_text">Bitte ein einfaches Ladegerät oder den Computer nehmen · %1$s · %2$s</string>
-    <string name="warn_fast_off_text">Ruhiges Laden in der App einschalten oder ein einfaches Ladegerät nehmen · %1$s · %2$s</string>
+    <string name="warn_fast_off_text">Abstecken, ruhiges Laden in der App einschalten, wieder anstecken. Oder ein einfaches Ladegerät nehmen · %1$s · %2$s</string>
     <string name="notice_limit_unsupported_title">Ladegrenze auf diesem Gerät nicht verfügbar</string>
     <string name="notice_limit_unsupported_text">Dem Kernel fehlt der Ladeschalter, der Akku lädt bis voll · %1$s</string>
     <string name="notice_limit_failed_title">Ladegrenze wirkt nicht: Laden wurde nicht angehalten</string>
@@ -48,7 +48,7 @@
     <string name="settings_gentle_info">Das Handy kann diesen Akku nicht auslesen. Schnellladegeräte laden ihn deshalb stoßweise oder gar nicht. Ist der Schalter an, lädt es dort gleichmäßig mit höchstens 3 A. Einfache Ladegeräte und der Computer laden wie immer.</string>
     <string name="gentle_active">Aktiv, passt zu diesem ROM.</string>
     <string name="gentle_off">Aus. Bitte kein Schnellladegerät benutzen.</string>
-    <string name="gentle_ending">Bleibt aktiv, bis du das Schnellladegerät absteckst oder das Handy neu startest.</string>
+    <string name="gentle_ending">Bleibt aktiv, bis du das Ladekabel absteckst oder das Handy neu startest.</string>
     <string name="gentle_checking">Wird geprüft …</string>
     <string name="gentle_rom">Passt nicht zu diesem ROM. Bitte kein Schnellladegerät benutzen.</string>
     <string name="gentle_crash">Nach einem Absturz abgeschaltet. Bitte kein Schnellladegerät benutzen.</string>

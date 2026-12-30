@@ -134,7 +134,7 @@ seen "please unplug the fast charger" && ok || bad "g1: Text im Alarm"
 send --es kind warn --es reason no_input --ei pct 70 --ei mv 4540 --es charger trouble
 seen "This fast charger does not charge properly" && seen "Please use a simple charger or a computer" && ok || bad "g2: Warnung ohne ruhiges Laden"
 send --es kind warn --es reason no_input --ei pct 70 --ei mv 4540 --es charger trouble --es gentle off
-seen "Turn on gentle charging in the app" && ok || bad "g2: Warnung mit ausgeschaltetem ruhigen Laden"
+seen "turn on gentle charging in the app" && ok || bad "g2: Warnung mit ausgeschaltetem ruhigen Laden"
 
 # v) Nachricht eines v5-Moduls (fertige Texte) wird unverändert gezeigt
 clear; send --es kind status --ei pct 35 --es title "LEGACY 35" --es text x
@@ -212,6 +212,15 @@ stg none "" $J; input keyevent KEYCODE_BACK; sleep 1; echo "$J 0" > $F/gentle.st
 am start -W -n $P/.SettingsActivity >/dev/null 2>&1; sleep 11; seite
 zeigt "$JT" && bad "g4: alte Meldung gilt weiter" || ok
 zeigt "Module not responding" && ok || bad "g4: ohne neue Meldung fehlt der Hinweis"
+# g5) Beim Öffnen fragt die App nach. Antwortet niemand, gilt auch der letzte Stand nicht mehr. Mit der nächsten Meldung steht er wieder da.
+input keyevent KEYCODE_BACK; sleep 1; stg none "" $J; am start -W -n $P/.SettingsActivity >/dev/null 2>&1; seite
+zeigt "$JT" && ok || bad "g5: letzter Stand fehlt gleich nach dem Öffnen"; sleep 11; seite
+zeigt "Module not responding" && ! zeigt "$JT" && ok || bad "g5: ohne Antwort steht weiter der letzte Stand da"
+stg none "" $J; seite; zeigt "$JT" && ok || bad "g5: nach einer neuen Meldung fehlt der Stand"
+# g6) Das Modul ist beendet (stop.sh): Der Abschnitt bleibt, sein letzter Stand gilt nicht mehr
+send --es kind cancel; [ "$(cat $F/gentle.state 2>/dev/null)" = "$J -1" ] && ok || bad "g6: gentle.state [$(cat $F/gentle.state 2>/dev/null)]"
+seite; zeigt "Gentle charging at fast chargers" && ! zeigt "$JT" && ok || bad "g6: Abschnitt fehlt oder alter Stand"
+stx 35 3790 none off ok
 rm -f $UI $SEITE
 input keyevent KEYCODE_BACK
 # x6) v10: langes Tippen auf die Kachel öffnet Googles Liste der wichtigen Apps, nicht die App-Infos. Ohne Googles App die Einstellungen.

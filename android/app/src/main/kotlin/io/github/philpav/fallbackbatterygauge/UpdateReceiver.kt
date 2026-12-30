@@ -24,6 +24,7 @@ class UpdateReceiver : BroadcastReceiver() {
         } else if (kind == "cancel") {
             // Otherwise the tile would keep showing the last stage after stop.sh or a crash.
             SaverStateStore.read(context)?.let { SaverStateStore.write(context, it.ended()) }
+            GentleStateStore.end(context)
             StatusListeners.fire()
         }
         val update = parseUpdate(
